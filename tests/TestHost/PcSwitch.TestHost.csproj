@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PcSwitch.TestHost</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Les essais, qui incluent l'interface, le lancent depuis leur propre dossier : même famille de bibliothèques. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\PcSwitch.Core.csproj" />
+    <ProjectReference Include="..\..\src\Network\PcSwitch.Network.csproj" />
+  </ItemGroup>
+</Project>

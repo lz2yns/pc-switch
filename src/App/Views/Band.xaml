@@ -1,0 +1,153 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PcSwitch.App.ViewModels"
+                    xmlns:c="clr-namespace:PcSwitch.App.Controls">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="../Themes/Styles.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Le bandeau des deux PC, toujours dans le même ordre : l'ancien à gauche, le nouveau à droite. -->
+
+    <Style x:Key="PcOld" TargetType="c:PcPicture">
+        <Setter Property="Ink" Value="{DynamicResource OldInk}" />
+        <Setter Property="Screen" Value="{DynamicResource Surface}" />
+        <Setter Property="Things" Value="{DynamicResource Things}" />
+        <Setter Property="Empty" Value="{DynamicResource LineStrong}" />
+    </Style>
+    <Style x:Key="PcNew" TargetType="c:PcPicture" BasedOn="{StaticResource PcOld}">
+        <Setter Property="IsNew" Value="True" />
+        <Setter Property="Ink" Value="{DynamicResource NewInk}" />
+    </Style>
+    <Style x:Key="Thread" TargetType="c:LinkLine">
+        <Setter Property="Track" Value="{DynamicResource LineStrong}" />
+        <Setter Property="Accent" Value="{DynamicResource Accent}" />
+        <Setter Property="Things" Value="{DynamicResource Things}" />
+        <Setter Property="Halo" Value="{DynamicResource OnAccent}" />
+        <Setter Property="Lost" Value="{DynamicResource Warn}" />
+        <Setter Property="Done" Value="{DynamicResource Good}" />
+        <Setter Property="State" Value="{Binding State}" />
+    </Style>
+
+    <Style x:Key="BandName" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style x:Key="BandOther" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14.5" />
+        <Setter Property="Margin" Value="0,2,0,0" />
+        <Setter Property="MaxWidth" Value="170" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+    </Style>
+    <Style x:Key="HereBox" TargetType="Border">
+        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="Padding" Value="8,1,8,2" />
+        <Setter Property="Margin" Value="0,3,0,0" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <DataTemplate x:Key="SmallBand">
+        <Grid Margin="40,0,84,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <c:PcPicture Style="{StaticResource PcOld}" Width="78" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource BandName}" Text="Ancien PC" />
+                <Border Style="{StaticResource HereBox}" Background="{DynamicResource OldInk}" Visibility="{Binding IsOldHere, Converter={x:Static c:Show.When}}">
+                    <TextBlock FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource OldTint}" Text="Vous êtes ici" />
+                </Border>
+                <TextBlock Style="{StaticResource BandOther}" Text="{Binding OldName}" Visibility="{Binding IsOldHere, Converter={x:Static c:Show.Unless}}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Margin="30,0" VerticalAlignment="Center">
+                <c:Phrase x:Name="LinkText" FontSize="16" HorizontalAlignment="Center" Foreground="{DynamicResource Ink}" Text="{Binding LinkText}" AutomationProperties.LiveSetting="Polite" />
+                <c:LinkLine Style="{StaticResource Thread}" Thickness="5" Margin="0,5,0,12" />
+            </StackPanel>
+            <StackPanel Grid.Column="3" Margin="0,0,14,0" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource BandName}" Text="Nouveau PC" />
+                <Border Style="{StaticResource HereBox}" Background="{DynamicResource NewInk}" Visibility="{Binding IsNewHere, Converter={x:Static c:Show.When}}">
+                    <TextBlock FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource NewTint}" Text="Vous êtes ici" />
+                </Border>
+                <TextBlock Style="{StaticResource BandOther}" Text="{Binding NewName}" Visibility="{Binding IsNewHere, Converter={x:Static c:Show.Unless}}" />
+            </StackPanel>
+            <c:PcPicture Grid.Column="4" Style="{StaticResource PcNew}" Width="84" VerticalAlignment="Center" Fill="{Binding Fraction}" />
+        </Grid>
+    </DataTemplate>
+
+    <!-- Pendant le transfert : le fil devient la barre de progression, et le nouveau PC se remplit. -->
+    <DataTemplate x:Key="LargeBand">
+        <Grid x:Name="Root" Margin="40,0,84,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <c:PcPicture x:Name="Old" Style="{StaticResource PcOld}" Width="172" />
+                <TextBlock Style="{StaticResource BandName}" HorizontalAlignment="Center" Margin="0,10,0,0" Text="Ancien PC" />
+                <Border Style="{StaticResource HereBox}" HorizontalAlignment="Center" Background="{DynamicResource OldInk}" Visibility="{Binding IsOldHere, Converter={x:Static c:Show.When}}">
+                    <TextBlock FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource OldTint}" Text="Vous êtes ici" />
+                </Border>
+                <TextBlock Style="{StaticResource BandOther}" HorizontalAlignment="Center" Text="{Binding OldName}" Visibility="{Binding IsOldHere, Converter={x:Static c:Show.Unless}}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="34,0" VerticalAlignment="Center">
+                <TextBlock x:Name="Percent" FontFamily="{StaticResource DisplayFont}" FontSize="82" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource Ink}"
+                           Text="{Binding PercentText}" />
+                <c:LinkLine x:Name="Bar" Style="{StaticResource Thread}" Track="{DynamicResource Track}" IsBar="True" Thickness="26" Height="32" Margin="0,2,0,8" Fraction="{Binding Fraction}" IsMoving="{Binding IsMoving}"
+                            AutomationProperties.Name="{Binding PercentText}" />
+                <c:Phrase FontSize="16" HorizontalAlignment="Center" Foreground="{DynamicResource Ink}" Text="{Binding LinkText}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                <c:PcPicture x:Name="New" Style="{StaticResource PcNew}" Width="184" Fill="{Binding Fraction}" />
+                <TextBlock Style="{StaticResource BandName}" HorizontalAlignment="Center" Margin="0,10,0,0" Text="Nouveau PC" />
+                <Border Style="{StaticResource HereBox}" HorizontalAlignment="Center" Background="{DynamicResource NewInk}" Visibility="{Binding IsNewHere, Converter={x:Static c:Show.When}}">
+                    <TextBlock FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource NewTint}" Text="Vous êtes ici" />
+                </Border>
+                <TextBlock Style="{StaticResource BandOther}" HorizontalAlignment="Center" Text="{Binding NewName}" Visibility="{Binding IsNewHere, Converter={x:Static c:Show.Unless}}" />
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="Root" Property="c:Ui.IsCompact" Value="True">
+                <Setter TargetName="Old" Property="Width" Value="116" />
+                <Setter TargetName="New" Property="Width" Value="124" />
+                <Setter TargetName="Percent" Property="FontSize" Value="54" />
+                <Setter TargetName="Bar" Property="Thickness" Value="20" />
+                <Setter TargetName="Bar" Property="Height" Value="26" />
+            </Trigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:BandViewModel}">
+        <Border x:Name="Band" Background="{DynamicResource NewTint}" c:Ui.Height="92" ClipToBounds="True">
+            <ContentPresenter x:Name="Inside" Content="{Binding}" ContentTemplate="{StaticResource SmallBand}" MaxWidth="1240" />
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsOldHere}" Value="True">
+                <Setter TargetName="Band" Property="Background" Value="{DynamicResource OldTint}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsLarge}" Value="True">
+                <Setter TargetName="Inside" Property="ContentTemplate" Value="{StaticResource LargeBand}" />
+                <Setter TargetName="Band" Property="c:Ui.Height" Value="238" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsLarge}" Value="True" />
+                    <Condition Binding="{Binding (c:Ui.IsCompact), ElementName=Band}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Band" Property="c:Ui.Height" Value="172" />
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsLarge}" Value="False" />
+                    <Condition Binding="{Binding (c:Ui.IsCompact), ElementName=Band}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Band" Property="c:Ui.Height" Value="78" />
+            </MultiDataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

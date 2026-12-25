@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Guide PC Switch</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; width: 210mm; min-height: 297mm; padding: 11mm 15mm 8mm; background: #fff; color: #17202c;
+         font: 11pt/1.4 "Segoe UI", system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1 { margin: 0; font-size: 25pt; line-height: 1.15; font-weight: 600; letter-spacing: -.01em; }
+  .lead { margin: 1mm 0 4mm; font-size: 12.5pt; color: #4b5768; }
+  h2 { margin: 0 0 2mm; font-size: 14pt; font-weight: 600; color: #0b4a5e; }
+  p { margin: 0; }
+  .before { background: #f3eada; border-radius: 3mm; padding: 4mm 5mm; margin-bottom: 5mm; }
+  .before h2 { color: #6a4710; }
+  ul { margin: 0; padding-left: 5mm; }
+  li + li { margin-top: .8mm; }
+  ol { list-style: none; margin: 0 0 5mm; padding: 0; counter-reset: n; }
+  ol > li { counter-increment: n; position: relative; padding-left: 11mm; margin-top: 2.6mm; min-height: 7mm; }
+  ol > li::before { content: counter(n); position: absolute; left: 0; top: .1mm; width: 7mm; height: 7mm; border-radius: 50%; background: #0b5c75; color: #fff;
+                    font-weight: 600; font-size: 11pt; line-height: 7mm; text-align: center; }
+  .windows { border: .4mm solid #d6dbe3; border-radius: 3mm; padding: 4mm 5mm; margin-bottom: 5mm; }
+  dl { margin: 0; }
+  dt { font-weight: 600; }
+  dd { margin: 0 0 2mm; }
+  dd:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<h1>Passer de l'ancien PC au nouveau</h1>
+<p class="lead">Guide de PC Switch. Rien n'est effacé sur l'ancien PC : tout est copié.</p>
+
+<section class="before">
+  <h2>Avant de commencer</h2>
+  <ul>
+    <li>Branchez les deux PC sur le secteur et laissez leurs écrans ouverts.</li>
+    <li>Reliez-les par un <b>câble réseau</b>, directement de l'un à l'autre ou tous deux à la box. Comptez alors 1 à 3 heures pour 400 Go. En Wi-Fi, sur la même box, prévoyez plutôt une nuit.</li>
+    <li>Mettez le fichier <b>PC Switch</b> sur une clé USB.</li>
+  </ul>
+</section>
+
+<ol>
+  <li><b>Ouvrez PC Switch sur les deux PC.</b> Depuis la clé, il propose « Copier sur le Bureau » : acceptez, puis passez la clé à l'autre PC.</li>
+  <li><b>Dites devant quel PC vous êtes</b> : « C'est mon ANCIEN PC » ou « C'est mon NOUVEAU PC ». Sur le nouveau, cliquez ensuite sur « Demander l'autorisation », puis répondez « Oui » à Windows.</li>
+  <li><b>Associez-les.</b> Tapez sur l'ancien PC le code à 6 chiffres affiché sur le nouveau, puis cliquez sur « Oui, accepter » sur le nouveau.</li>
+  <li><b>Cochez ce que vous voulez</b> sur l'ancien PC, puis cliquez sur « Commencer le transfert ».</li>
+  <li><b>Laissez faire.</b> Coupure, redémarrage ou fenêtre fermée ? Rouvrez PC Switch sur les deux PC : la copie reprend où elle en était.</li>
+  <li><b>Réinstallez vos logiciels</b> sur le nouveau PC en les cochant dans la liste (il faut Internet), puis lisez le bilan.</li>
+</ol>
+
+<section class="windows">
+  <h2>Si Windows s'inquiète</h2>
+  <p style="margin-bottom:2mm">PC Switch n'est pas signé par une société connue de Microsoft. Windows se méfie donc, par prudence. Continuez seulement si le fichier vient d'une personne de confiance.</p>
+  <dl>
+    <dt>« Windows a protégé votre ordinateur »</dt>
+    <dd>Cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ».</dd>
+    <dt>« Éditeur inconnu », juste après votre clic sur « Demander l'autorisation »</dt>
+    <dd>Cliquez sur « Oui ». L'autorisation est retirée à la fin du transfert.</dd>
+    <dt>« Contrôle intelligent des applications » bloque PC Switch, sans bouton pour continuer</dt>
+    <dd>Cela arrive sur certains PC neufs. Il faudrait désactiver cette protection pour tout le PC (Sécurité Windows, « Contrôle des applications et du navigateur »), et certains PC ne permettent pas de la remettre ensuite. Demandez conseil à un proche qui s'y connaît avant de le faire.</dd>
+  </dl>
+</section>
+
+<h2>Après le transfert</h2>
+<ul>
+  <li><b>Gardez l'ancien PC au moins quelques jours</b>, sans rien y effacer, le temps de vérifier vos fichiers sur le nouveau.</li>
+  <li>Les mots de passe du navigateur ne sont pas copiés : activez la synchronisation du navigateur sur les deux PC.</li>
+  <li>Mettez PC Switch à la corbeille sur les deux PC.</li>
+</ul>
+</body>
+</html>

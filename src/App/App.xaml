@@ -1,0 +1,22 @@
+<Application x:Class="PcSwitch.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- La première place revient aux couleurs : le service des thèmes la remplace. -->
+                <ResourceDictionary Source="Themes/Light.xaml" />
+                <ResourceDictionary Source="Themes/Styles.xaml" />
+                <ResourceDictionary Source="Views/Band.xaml" />
+                <ResourceDictionary Source="Views/Welcome.xaml" />
+                <ResourceDictionary Source="Views/Pairing.xaml" />
+                <ResourceDictionary Source="Views/Choose.xaml" />
+                <ResourceDictionary Source="Views/Transfer.xaml" />
+                <ResourceDictionary Source="Views/Software.xaml" />
+                <ResourceDictionary Source="Views/Summary.xaml" />
+                <ResourceDictionary Source="Views/Simple.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

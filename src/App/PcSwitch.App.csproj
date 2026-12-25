@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>PC Switch</AssemblyName>
+    <RootNamespace>PcSwitch.App</RootNamespace>
+    <AssemblyTitle>PC Switch</AssemblyTitle>
+    <Description>Transfère vos affaires d'un ancien PC vers un nouveau.</Description>
+    <StartupObject>PcSwitch.App.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\PcSwitch.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseWindowsForms>false</UseWindowsForms>
+  </PropertyGroup>
+  <!-- « dotnet publish » produit un seul fichier autonome : rien à installer sur les deux PC. -->
+  <PropertyGroup>
+    <PublishSelfContained>true</PublishSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Comprimé, le fichier serait deux fois plus petit, mais chaque PC utiliserait 100 Mo de mémoire de plus. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\PcSwitch.Core.csproj" />
+    <ProjectReference Include="..\Network\PcSwitch.Network.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\PcSwitch.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PcSwitch.Tests" />
+    <InternalsVisibleTo Include="PcSwitch.Captures" />
+  </ItemGroup>
+</Project>

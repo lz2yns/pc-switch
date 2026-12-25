@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Core/PcSwitch.Core.csproj" />
+    <Project Path="src/Network/PcSwitch.Network.csproj" />
+    <Project Path="src/App/PcSwitch.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Captures/PcSwitch.Captures.csproj" />
+    <Project Path="tests/TestHost/PcSwitch.TestHost.csproj" />
+    <Project Path="tests/Tests/PcSwitch.Tests.csproj" />
+  </Folder>
+</Solution>

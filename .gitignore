@@ -1,0 +1,7 @@
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+# Le programme fabriqué dépasse la taille admise par GitHub : il se refait avec la commande du README.
+livraison/

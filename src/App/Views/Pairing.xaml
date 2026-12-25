@@ -1,0 +1,207 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PcSwitch.App.ViewModels"
+                    xmlns:c="clr-namespace:PcSwitch.App.Controls">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Band.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Écran 2 sur le nouveau PC : le code, puis la question « est-ce bien votre ancien PC ? » -->
+
+    <DataTemplate DataType="{x:Type vm:PairNewViewModel}">
+        <Grid>
+            <c:PageFrame Title="Tapez ce code sur l'ancien PC" Lead="Sur l'ancien PC, ouvrez PC Switch et choisissez « C'est mon ANCIEN PC »."
+                         Visibility="{Binding IsAsking, Converter={x:Static c:Show.Unless}}">
+                <c:PageFrame.Footer>
+                    <Button Style="{StaticResource FootQuiet}" Command="{Binding BackCommand}" Content="Retour" />
+                </c:PageFrame.Footer>
+                <StackPanel>
+                    <c:Notice Kind="Bad" Margin="0,0,0,24" Text="Ce PC n'est relié à aucun réseau. Connectez-le au même Wi-Fi que l'ancien, ou branchez un câble réseau entre les deux."
+                              Visibility="{Binding HasNetwork, Converter={x:Static c:Show.Unless}}" />
+                    <c:CodeBoxes IsReadOnly="True" Code="{Binding Code, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource Soft}" Margin="0,16,0,0" Text="{Binding TimeLeft}" />
+                    <c:Notice Kind="Warn" Margin="0,22,0,0" Text="{Binding Notice}" />
+                    <c:Notice x:Name="WiFi" Icon="{x:Static c:Icons.Cable}" Margin="0,22,0,0"
+                              Text="Ce PC est en Wi-Fi. Si vous avez beaucoup à copier, branchez plutôt un câble réseau directement entre les deux PC : ce sera bien plus rapide."
+                              Visibility="{Binding WiFiOnly, Converter={x:Static c:Show.When}}" />
+                    <StackPanel Margin="0,34,0,0" Visibility="{Binding HasNetwork, Converter={x:Static c:Show.When}}">
+                        <TextBlock Style="{StaticResource Heading}" Text="L'ancien PC ne trouve pas celui-ci ?" />
+                        <TextBlock Style="{StaticResource Soft}" Margin="0,6,0,0" Text="Sur l'ancien PC, cliquez sur « Saisir l'adresse à la main », puis recopiez :" />
+                        <ItemsControl ItemsSource="{Binding Addresses}" Focusable="False" Margin="0,8,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                                        <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding Address}" />
+                                        <TextBlock Style="{StaticResource Soft}" Margin="14,2,0,0" Text="{Binding Where}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </c:PageFrame>
+
+            <c:PageFrame Title="Est-ce bien votre ancien PC ?" Lead="Un ordinateur a donné le bon code et demande à vous envoyer ses fichiers."
+                         Visibility="{Binding IsAsking, Converter={x:Static c:Show.When}}">
+                <c:PageFrame.Footer>
+                    <DockPanel LastChildFill="False">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Command="{Binding AcceptCommand}" Content="Oui, accepter" c:Ui.TakesFocus="{Binding IsAsking}" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Margin="0,0,14,0" Command="{Binding RefuseCommand}" Content="Non, refuser" />
+                    </DockPanel>
+                </c:PageFrame.Footer>
+                <Border Style="{StaticResource Panel}" Padding="30,26">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <c:PcPicture Style="{StaticResource PcOld}" Width="150" />
+                        <StackPanel Grid.Column="1" Margin="30,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource Title}" FontSize="30" Text="{Binding PeerName}" />
+                            <TextBlock Style="{StaticResource Soft}" Margin="0,4,0,0" Text="Si vous venez de taper le code vous-même sur ce PC, vous pouvez accepter." />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </c:PageFrame>
+        </Grid>
+    </DataTemplate>
+
+    <!-- Écran 2 sur l'ancien PC : le nouveau PC trouvé, et le code à taper. -->
+
+    <Style x:Key="FoundRow" TargetType="ListBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusInside}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+        <Setter Property="IsEnabled" Value="{Binding IsFree}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Row" CornerRadius="12" BorderThickness="2" Padding="20,14" Margin="0,0,0,10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <c:PcPicture Style="{StaticResource PcNew}" Width="66" />
+                            <StackPanel Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center">
+                                <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Style="{StaticResource Small}" FontSize="16" Text="{Binding Detail}" />
+                            </StackPanel>
+                            <c:Glyph x:Name="Mark" Grid.Column="2" Foreground="{DynamicResource Accent}" Text="{x:Static c:Icons.Good}" Visibility="Hidden" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                            <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Row" Property="Opacity" Value="0.65" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate DataType="{x:Type vm:PairOldViewModel}">
+        <Grid>
+            <c:PageFrame Title="Tapez le code du nouveau PC" Lead="Sur le nouveau PC, ouvrez PC Switch et choisissez « C'est mon NOUVEAU PC »."
+                         Visibility="{Binding IsWaiting, Converter={x:Static c:Show.Unless}}">
+                <c:PageFrame.Footer>
+                    <DockPanel LastChildFill="False">
+                        <Button Style="{StaticResource FootQuiet}" Command="{Binding BackCommand}" Content="Retour" />
+                        <Button x:Name="Go" DockPanel.Dock="Right" Style="{StaticResource Primary}" IsDefault="True" Command="{Binding ConnectCommand}" Content="Associer les deux PC" />
+                    </DockPanel>
+                </c:PageFrame.Footer>
+                <StackPanel>
+                    <c:Notice Kind="Bad" Margin="0,0,0,24" Text="Ce PC n'est relié à aucun réseau. Connectez-le au même Wi-Fi que le nouveau, ou branchez un câble réseau entre les deux."
+                              Visibility="{Binding HasNetwork, Converter={x:Static c:Show.Unless}}" />
+
+                    <!-- Recherche automatique -->
+                    <StackPanel Visibility="{Binding UseAddress, Converter={x:Static c:Show.Unless}}">
+                        <Border Style="{StaticResource Panel}" Padding="20,18" Visibility="{Binding IsSearching, Converter={x:Static c:Show.When}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <c:PcPicture Style="{StaticResource PcNew}" Width="66" Opacity="0.55" />
+                                <StackPanel Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center">
+                                    <c:Phrase FontSize="21" FontWeight="SemiBold" Text="Recherche du nouveau PC…" AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock Style="{StaticResource Small}" FontSize="16" Text="Il apparaîtra ici dès que PC Switch y sera ouvert." />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <ListBox ItemsSource="{Binding Pcs}" SelectedItem="{Binding Selected}" ItemContainerStyle="{StaticResource FoundRow}" Background="Transparent" BorderThickness="0" Padding="0"
+                                 AutomationProperties.Name="Nouveaux PC trouvés" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 Visibility="{Binding HasPcs, Converter={x:Static c:Show.When}}">
+                            <ListBox.Template>
+                                <ControlTemplate TargetType="ListBox">
+                                    <ItemsPresenter />
+                                </ControlTemplate>
+                            </ListBox.Template>
+                        </ListBox>
+                        <c:Notice Kind="Warn" Margin="0,16,0,0" Visibility="{Binding NeedsHelp, Converter={x:Static c:Show.When}}"
+                                  Text="Toujours rien ? Vérifiez que les deux PC sont connectés au même Wi-Fi ou à la même box, ou reliés par un câble réseau." />
+                    </StackPanel>
+
+                    <!-- Adresse tapée à la main -->
+                    <StackPanel Visibility="{Binding UseAddress, Converter={x:Static c:Show.When}}">
+                        <TextBlock Style="{StaticResource Strong}" Text="Adresse affichée sur le nouveau PC" />
+                        <TextBox Style="{StaticResource Field}" Width="330" HorizontalAlignment="Left" Margin="0,8,0,0" MaxLength="40" c:Ui.TakesFocus="{Binding UseAddress}"
+                                 Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Adresse affichée sur le nouveau PC" />
+                        <TextBlock Style="{StaticResource Small}" Margin="0,6,0,0" Text="Par exemple 192.168.1.23" />
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Strong}" Margin="0,22,0,10" Text="Code à six chiffres" />
+                    <c:CodeBoxes x:Name="Code" Code="{Binding Code}" IsEnabled="{Binding CanTypeCode}" />
+                    <c:Notice Kind="Bad" Margin="0,20,0,0" Text="{Binding Error}" c:Ui.ShowsItself="True" />
+                    <c:Phrase Style="{StaticResource Soft}" Margin="0,20,0,0" Text="Liaison avec le nouveau PC…" Visibility="{Binding IsConnecting, Converter={x:Static c:Show.When}}" AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="Switch" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-12,18,0,0" Command="{Binding UseAddressCommand}" Content="Saisir l'adresse à la main" />
+                </StackPanel>
+            </c:PageFrame>
+
+            <c:PageFrame Title="Acceptez la demande sur le nouveau PC" Lead="Une question vient de s'y afficher. Cliquez sur « Oui, accepter »."
+                         Visibility="{Binding IsWaiting, Converter={x:Static c:Show.When}}">
+                <c:PageFrame.Footer>
+                    <Button Style="{StaticResource FootQuiet}" Command="{Binding CancelCommand}" Content="Annuler" />
+                </c:PageFrame.Footer>
+                <Border Style="{StaticResource Panel}" Padding="30,26">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <c:PcPicture Style="{StaticResource PcNew}" Width="150" />
+                        <StackPanel Grid.Column="1" Margin="30,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource Title}" FontSize="30" Text="{Binding PeerName}" />
+                            <TextBlock Style="{StaticResource Soft}" Margin="0,4,0,0" Text="Le code est bon. Il ne manque plus que votre accord sur ce PC." />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </c:PageFrame>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding UseAddress}" Value="True">
+                <Setter TargetName="Switch" Property="Content" Value="Revenir à la recherche automatique" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsReady}" Value="False">
+                <Setter TargetName="Code" Property="IsEnabled" Value="False" />
+                <Setter TargetName="Switch" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding CanTypeCode}" Value="True" />
+                    <Condition Binding="{Binding UseAddress}" Value="False" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Code" Property="c:Ui.TakesFocus" Value="True" />
+            </MultiDataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

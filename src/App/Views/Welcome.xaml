@@ -1,0 +1,102 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PcSwitch.App.ViewModels"
+                    xmlns:c="clr-namespace:PcSwitch.App.Controls">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Band.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Écran 1. Au survol, le nouveau PC se remplit : c'est ce qui va se passer. -->
+
+    <Style x:Key="PcChoice" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" CornerRadius="20" BorderThickness="2.5" BorderBrush="{TemplateBinding Background}" Background="{TemplateBinding Background}" Padding="26,30,26,26"
+                            RenderTransformOrigin="0.5,0.5">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.985" ScaleY="0.985" />
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ChoiceText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+        <Setter Property="FontSize" Value="27" />
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,24,0,0" />
+    </Style>
+
+    <DataTemplate DataType="{x:Type vm:WelcomeViewModel}">
+        <ScrollViewer x:Name="Root" Style="{StaticResource PageScroll}">
+            <StackPanel x:Name="Column" MaxWidth="960" Margin="40,34" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Title}" TextAlignment="Center" Text="Devant quel PC êtes-vous ?" />
+                <TextBlock x:Name="Lead" Style="{StaticResource Lead}" TextAlignment="Center" Margin="0,8,0,0" Text="Ouvrez PC Switch sur les deux PC, puis répondez sur chacun." />
+                <c:Notice Kind="Good" Margin="0,24,0,0" Visibility="{Binding CanRemoveKey, Converter={x:Static c:Show.When}}" Text="PC Switch est maintenant sur votre Bureau. Vous pouvez débrancher la clé USB." />
+                <c:Notice Kind="Warn" Margin="0,24,0,0" Text="{Binding KeepKey}" />
+                <Grid x:Name="Choices" Margin="0,34,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="24" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <Button Command="{Binding OldCommand}" Style="{StaticResource PcChoice}" Background="{DynamicResource OldTint}" BorderBrush="{DynamicResource OldInk}"
+                            AutomationProperties.Name="C'est mon ANCIEN PC" AutomationProperties.HelpText="Vos affaires sont dessus. Rien n'y sera effacé.">
+                        <StackPanel>
+                            <c:PcPicture x:Name="Old" Style="{StaticResource PcOld}" Width="218" HorizontalAlignment="Center" />
+                            <TextBlock Style="{StaticResource ChoiceText}">C'est mon <Run FontWeight="SemiBold" Text="ANCIEN PC" /></TextBlock>
+                            <TextBlock Style="{StaticResource Soft}" TextAlignment="Center" Margin="0,6,0,0" Text="Vos affaires sont dessus. Rien n'y sera effacé." />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NewButton" Grid.Column="2" Command="{Binding NewCommand}" Style="{StaticResource PcChoice}" Background="{DynamicResource NewTint}" BorderBrush="{DynamicResource NewInk}"
+                            AutomationProperties.Name="C'est mon NOUVEAU PC" AutomationProperties.HelpText="Il va recevoir une copie de vos affaires.">
+                        <StackPanel>
+                            <c:PcPicture x:Name="New" Style="{StaticResource PcNew}" Width="218" HorizontalAlignment="Center" />
+                            <TextBlock Style="{StaticResource ChoiceText}">C'est mon <Run FontWeight="SemiBold" Text="NOUVEAU PC" /></TextBlock>
+                            <TextBlock Style="{StaticResource Soft}" TextAlignment="Center" Margin="0,6,0,0" Text="Il va recevoir une copie de vos affaires." />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <StackPanel x:Name="Promise" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,28,0,0">
+                    <c:Glyph FontSize="18" Foreground="{DynamicResource InkSoft}" Text="{x:Static c:Icons.Lock}" />
+                    <TextBlock Style="{StaticResource Soft}" Margin="10,0,0,0" Text="Vos fichiers passent directement d'un PC à l'autre, jamais par Internet." />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="NewButton" Property="IsMouseOver" Value="True">
+                <Setter TargetName="New" Property="Fill" Value="1" />
+            </Trigger>
+            <Trigger SourceName="NewButton" Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="New" Property="Fill" Value="1" />
+            </Trigger>
+            <Trigger SourceName="Root" Property="c:Ui.IsCompact" Value="True">
+                <Setter TargetName="Old" Property="Width" Value="150" />
+                <Setter TargetName="New" Property="Width" Value="150" />
+                <Setter TargetName="Column" Property="Margin" Value="40,18" />
+                <Setter TargetName="Choices" Property="Margin" Value="0,22,0,0" />
+                <Setter TargetName="Promise" Property="Margin" Value="0,18,0,0" />
+            </Trigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

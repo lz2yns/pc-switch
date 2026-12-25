@@ -1,0 +1,75 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PcSwitch.App.ViewModels"
+                    xmlns:c="clr-namespace:PcSwitch.App.Controls">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Band.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Écran 4 : le pourcentage est dans le bandeau, les détails ici. -->
+
+    <Style x:Key="Figure" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+        <Setter Property="FontSize" Value="25" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <DataTemplate DataType="{x:Type vm:TransferViewModel}">
+        <c:PageFrame Title="{Binding Title}" Lead="{Binding Lead}">
+            <c:PageFrame.Footer>
+                <DockPanel LastChildFill="False">
+                    <Button Style="{StaticResource FootQuiet}" Command="{Binding StopCommand}" Content="Arrêter le transfert" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" c:Ui.Icon="{x:Static c:Icons.Play}" Command="{Binding ResumeCommand}" Content="Reprendre"
+                            Visibility="{Binding IsPaused, Converter={x:Static c:Show.When}}" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" c:Ui.Icon="{x:Static c:Icons.Pause}" Command="{Binding PauseCommand}" Content="Pause"
+                            Visibility="{Binding ShowsPause, Converter={x:Static c:Show.When}}" />
+                </DockPanel>
+            </c:PageFrame.Footer>
+            <StackPanel>
+                <c:Notice Kind="Warn" Margin="0,0,0,18" Visibility="{Binding NeedsHelp, Converter={x:Static c:Show.When}}"
+                          Text="Vérifiez que l'autre PC est allumé, que PC Switch y est ouvert, et que le Wi-Fi ou le câble est bien branché." />
+                <c:Notice Kind="Warn" Icon="{x:Static c:Icons.Battery}" Margin="0,0,0,18" Visibility="{Binding OnBattery, Converter={x:Static c:Show.When}}"
+                          Text="Ce PC fonctionne sur sa batterie. Branchez-le au secteur pour qu'il ne s'arrête pas en route." />
+                <c:Notice Kind="Warn" Margin="0,0,0,18" Text="{Binding Steam.Text}">
+                    <Button Style="{StaticResource Secondary}" MinHeight="46" Command="{Binding Steam.CloseCommand}" Content="Fermer Steam" />
+                </c:Notice>
+
+                <Grid x:Name="Figures" Visibility="{Binding HasFigures, Converter={x:Static c:Show.When}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="1.9*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,20,0">
+                        <TextBlock Style="{StaticResource Figure}" Text="{Binding CopiedText}" />
+                        <TextBlock Style="{StaticResource Soft}" Text="{Binding FilesText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="0,0,20,0">
+                        <TextBlock Style="{StaticResource Figure}" Text="{Binding TimeLeftText}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Style="{StaticResource Figure}" HorizontalAlignment="Right" Text="{Binding SpeedText}" />
+                </Grid>
+
+                <Grid Margin="0,24,0,0" Visibility="{Binding CurrentName, Converter={x:Static c:Show.When}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <c:Glyph Foreground="{DynamicResource Things}" Text="{x:Static c:Icons.Report}" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                        <TextBlock FontSize="18" TextTrimming="CharacterEllipsis" Text="{Binding CurrentName}" />
+                        <TextBlock FontSize="15" Foreground="{DynamicResource InkSoft}" TextTrimming="CharacterEllipsis" Text="{Binding CurrentFolder}" Height="21" />
+                    </StackPanel>
+                </Grid>
+
+                <c:Notice Kind="Warn" Margin="0,24,0,0" Text="{Binding TroubleText}" />
+                <c:Notice Icon="{x:Static c:Icons.Cable}" Margin="0,24,0,0" Text="{Binding CableText}" />
+                <StackPanel Margin="0,24,0,0" Visibility="{Binding IsLaptop, Converter={x:Static c:Show.When}}" Orientation="Horizontal">
+                    <c:Glyph FontSize="19" Foreground="{DynamicResource InkSoft}" Text="{x:Static c:Icons.Computer}" />
+                    <TextBlock Style="{StaticResource Soft}" Margin="12,0,0,0" Text="Laissez l'écran de ce portable ouvert : le refermer l'endort et coupe le transfert." />
+                </StackPanel>
+            </StackPanel>
+        </c:PageFrame>
+    </DataTemplate>
+</ResourceDictionary>
