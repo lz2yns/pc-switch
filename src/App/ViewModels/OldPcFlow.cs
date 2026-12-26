@@ -59,7 +59,8 @@ public sealed class OldPcFlow(AppEnvironment env, IShell shell) : Flow(env, shel
         var phase = session.Status?.Phase ?? TransferPhase.WaitingForChoice;
         bool finished = session.HasStarted && phase == TransferPhase.Finished;
         Shell.Band.Update(finished ? LinkState.Done : StateOf(session.IsConnected), session.Path?.Kind ?? LinkKind.Unknown, session.Peer?.Name ?? session.PeerName);
-        Protect(awake: session.HasStarted && !IsWaitingForUser(phase), resumable: IsTransferring);
+        // Dès l'association : si ce PC s'endormait pendant l'analyse ou les choix, la liaison se couperait.
+        Protect(awake: !IsWaitingForUser(phase), resumable: IsTransferring);
 
         // Tant que le nouveau PC n'a pas accepté la demande, on reste sur les choix : il peut encore la refuser.
         if (Page is ChooseViewModel choose && (!session.HasStarted || phase == TransferPhase.WaitingForChoice)) choose.Refresh();

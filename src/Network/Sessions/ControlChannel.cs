@@ -8,7 +8,7 @@ namespace PcSwitch.Network.Sessions;
 
 /// <summary>
 /// Conversation entre les deux applications. Un signe de vie part au moins toutes les 2 secondes ;
-/// sans nouvelles pendant 10 secondes, la liaison est considérée comme perdue.
+/// sans aucune nouvelle pendant 30 secondes, la liaison est considérée comme perdue.
 /// Les envois passent par une file : un réseau lent ne fige jamais l'écran.
 /// </summary>
 public sealed class ControlChannel : IDisposable
@@ -53,6 +53,24 @@ public sealed class ControlChannel : IDisposable
     public event Action<ControlChannel>? Closed;
 
     public bool IsOpen => Volatile.Read(ref _closed) == 0;
+
+    /// <summary>
+    /// Moment du dernier signe de vie reçu ailleurs que sur cette liaison (contenu des fichiers). Un Wi-Fi saturé peut retarder
+    /// longtemps les messages alors que les fichiers arrivent : ce n'est pas une coupure.
+    /// </summary>
+    public Func<long>? OtherSigns { get; set; }
+
+    /// <summary>Temps écoulé depuis le dernier signe de vie de l'autre PC.</summary>
+    public TimeSpan SilentFor
+    {
+        get
+        {
+            // Le traitement d'un message peut durer (écriture de la liste) : ce n'est pas un silence de l'autre PC.
+            if (_dispatching) return TimeSpan.Zero;
+            long last = Math.Max(Interlocked.Read(ref _lastReceived), OtherSigns?.Invoke() ?? 0);
+            return TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64 - last));
+        }
+    }
 
     /// <summary>Annulé dès que la liaison est perdue.</summary>
     public CancellationToken Lost => _closing.Token;
@@ -141,8 +159,7 @@ public sealed class ControlChannel : IDisposable
 
     private void CheckSilence()
     {
-        if (!_dispatching && Environment.TickCount64 - Interlocked.Read(ref _lastReceived) > _timings.SilenceLimit.TotalMilliseconds)
-            Close(new TimeoutException("Plus de nouvelles de l'autre PC."));
+        if (SilentFor is var silence && silence > _timings.SilenceLimit) Close(new TimeoutException($"Plus de nouvelles de l'autre PC depuis {silence.TotalSeconds:0} s."));
     }
 
     private void Heard() => Interlocked.Exchange(ref _lastReceived, Environment.TickCount64);
@@ -166,7 +183,6 @@ public sealed class ControlChannel : IDisposable
                     Heard();
                 }
                 Heard();
-                // Le traitement peut durer (écriture de la liste) : ce n'est pas un silence de l'autre PC.
                 _dispatching = true;
                 try
                 {

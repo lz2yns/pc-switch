@@ -90,6 +90,7 @@
         <c:PageFrame ColumnWidth="940" Title="Que voulez-vous copier ?" Lead="Décochez ce dont vous n'avez pas besoin. Rien ne sera effacé sur cet ancien PC.">
             <c:PageFrame.Footer>
                 <StackPanel>
+                    <c:Notice Kind="Warn" Margin="0,0,0,12" Text="{Binding CutText}" />
                     <c:Notice Kind="Bad" Margin="0,0,0,12" Text="{Binding Problem}">
                         <Button Style="{StaticResource Secondary}" MinHeight="46" Command="{Binding RetryCommand}" Content="Revoir mes choix" />
                     </c:Notice>
@@ -102,6 +103,8 @@
                     <c:Notice Kind="Warn" Margin="0,0,0,12" Text="{Binding SteamText}">
                         <Button Style="{StaticResource Secondary}" MinHeight="46" Command="{Binding Steam.CloseCommand}" Content="Fermer Steam" Visibility="{Binding CanCloseSteam, Converter={x:Static c:Show.When}}" />
                     </c:Notice>
+                    <TextBlock Style="{StaticResource Small}" Margin="0,0,0,10" TextAlignment="Right" Foreground="{DynamicResource Ink}" Text="{Binding WaitText}"
+                               AutomationProperties.LiveSetting="Polite" Visibility="{Binding WaitText, Converter={x:Static c:Show.When}}" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="11*" />
@@ -121,6 +124,7 @@
             <StackPanel>
                 <c:Notice Icon="{x:Static c:Icons.Cable}" Margin="0,0,0,24" Text="{Binding CableText}" />
                 <c:Notice Icon="{x:Static c:Icons.Cloud}" Margin="0,0,0,24" Text="{Binding CloudText}" />
+                <c:Notice Margin="0,0,0,24" Text="{Binding FolderText}" />
                 <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" />
                 <c:Notice Icon="{x:Static c:Icons.Lock}" Text="Les mots de passe de vos navigateurs ne se copient pas : Windows les verrouille sur cet ancien PC. Vos navigateurs savent les transférer eux-mêmes.">
                     <Button Style="{StaticResource Secondary}" MinHeight="46" Command="{Binding PasswordsCommand}" Content="Comment faire" />

@@ -112,7 +112,7 @@
             <StackPanel>
                 <c:Notice Kind="Good" Text="Les deux PC sont associés." Visibility="{Binding IsConnected, Converter={x:Static c:Show.When}}" />
                 <c:Notice Kind="Warn" Visibility="{Binding IsConnected, Converter={x:Static c:Show.Unless}}"
-                          Text="L'ancien PC ne répond plus pour l'instant. Vérifiez qu'il est allumé et que PC Switch y est ouvert : la liaison reviendra toute seule." />
+                          Text="L'ancien PC ne répond plus pour l'instant. Vérifiez qu'il est allumé, qu'il ne dort pas et que PC Switch y est ouvert : la liaison reviendra toute seule." />
                 <c:Notice Margin="0,16,0,0" Visibility="{Binding NeedsSteam, Converter={x:Static c:Show.When}}"
                           Text="Votre ancien PC contient des jeux Steam. Pour pouvoir les copier, installez d'abord Steam sur ce PC. L'ancien PC le verra tout seul.">
                     <Button Style="{StaticResource Secondary}" MinHeight="46" Command="{Binding InstallSteamCommand}" Content="Obtenir Steam" />

@@ -7,6 +7,12 @@ using PcSwitch.Network.Sessions;
 
 namespace PcSwitch.App.ViewModels;
 
+/// <summary>Nom et version, comme dans le haut de la fenêtre : « PC Switch 1.1 ».</summary>
+public static class AppVersion
+{
+    public static string Title { get; } = "PC Switch " + typeof(AppVersion).Assembly.GetName().Version?.ToString(2);
+}
+
 /// <summary>Une page de l'application.</summary>
 public abstract class PageViewModel : ObservableObject, IDisposable
 {

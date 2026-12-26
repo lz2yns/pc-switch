@@ -104,7 +104,15 @@ public sealed class WindowsKnownFolders : IKnownFolders
 
         void Add(string? path)
         {
-            if (!string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path)) found.Add(LongPath.Normalize(path));
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return;
+            try
+            {
+                found.Add(LongPath.Normalize(path));
+            }
+            catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException)
+            {
+                Log.Write("Dossier OneDrive ignoré", e);
+            }
         }
     }
 }

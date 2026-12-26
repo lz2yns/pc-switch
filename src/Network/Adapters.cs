@@ -30,6 +30,14 @@ public sealed record LocalAdapter(string Name, IPAddress Address, int PrefixLeng
 
     public IPAddress Broadcast => FromUInt(ToUInt(Address) | ~Mask);
 
+    /// <summary>Toutes les autres adresses possibles de ce réseau, hors diffusion.</summary>
+    public IEnumerable<IPAddress> Others()
+    {
+        uint mine = ToUInt(Address), first = (mine & Mask) + 1, last = (mine | ~Mask) - 1;
+        for (uint other = first; other <= last; other++)
+            if (other != mine) yield return FromUInt(other);
+    }
+
     /// <summary>L'adresse est-elle sur le même réseau local que cette carte (donc joignable sans passer par Internet) ?</summary>
     public bool Contains(IPAddress address) =>
         address.AddressFamily == AddressFamily.InterNetwork && PrefixLength is >= 8 and < 32 && (ToUInt(address) & Mask) == (ToUInt(Address) & Mask);

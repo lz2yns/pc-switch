@@ -34,6 +34,9 @@ public sealed class SecureStream : Stream
 
     public bool IsOpen => Volatile.Read(ref _closed) == 0;
 
+    /// <summary>Moment où l'autre PC a envoyé quelque chose pour la dernière fois (même échelle que <see cref="Environment.TickCount64"/>).</summary>
+    public long LastReceived => _network.LastReceived;
+
     /// <summary>Annonce qu'il n'y aura plus d'envoi, sans perdre ce qui est déjà parti.</summary>
     public void EndOfSending()
     {
@@ -132,6 +135,9 @@ public sealed class SecureStream : Stream
         private readonly Lock _outGate = new();
         private int _inStart, _inEnd, _outLength;
         private bool _held;
+        private long _lastReceived = Environment.TickCount64;
+
+        public long LastReceived => Interlocked.Read(ref _lastReceived);
 
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
 
@@ -149,6 +155,7 @@ public sealed class SecureStream : Stream
                     throw Cut(e);
                 }
                 if (_inEnd == 0) return 0;
+                Interlocked.Exchange(ref _lastReceived, Environment.TickCount64);
             }
             int n = Math.Min(target.Length, _inEnd - _inStart);
             _in.AsSpan(_inStart, n).CopyTo(target);

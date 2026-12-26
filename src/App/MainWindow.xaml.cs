@@ -21,6 +21,7 @@ public partial class MainWindow : Window
         _main = main;
         _themes = themes;
         InitializeComponent();
+        Title = AppVersion.Title; // Les deux PC doivent avoir le même programme : cela se vérifie d'un coup d'œil.
         DataContext = main;
 
         // Sur un petit écran, la fenêtre se fait plus petite que prévu plutôt que de dépasser.

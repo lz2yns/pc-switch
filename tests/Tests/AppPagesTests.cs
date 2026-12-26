@@ -86,6 +86,7 @@ public sealed class AppPagesTests : IDisposable
         };
         public bool IsConnected { get; set; } = true;
         public LinkKind Link { get; set; } = LinkKind.Ethernet;
+        public bool NeedsNewCode { get; set; }
         public bool CanCommand => IsConnected;
         public int Pauses, Resumes;
         public void Pause() => Pauses++;
@@ -161,8 +162,45 @@ public sealed class AppPagesTests : IDisposable
         using var page = Transfer(side, out var band);
         Assert.Equal("La liaison est coupée", page.Title);
         Assert.Contains("reprendra tout seul", page.Lead);
-        Assert.False(page.PauseCommand.CanExecute(null) || page.ResumeCommand.CanExecute(null) || band.IsMoving || page.NeedsHelp);
+        Assert.False(page.PauseCommand.CanExecute(null) || page.ResumeCommand.CanExecute(null) || band.IsMoving);
         Assert.Equal("", page.TimeLeftText);
+
+        // Une coupure courte n'inquiète pas ; si elle dure, la page dit quoi vérifier, ou qu'il faut refaire l'association.
+        Assert.Null(page.HelpText);
+        _pc.Now += 13_000;
+        _pc.Ui.Run(page.Refresh);
+        Assert.StartsWith("Vérifiez que l'autre PC est allumé et ne dort pas", page.HelpText);
+        side.NeedsNewCode = true;
+        _pc.Ui.Run(page.Refresh);
+        Assert.StartsWith("Le nouveau PC affiche un nouveau code", page.HelpText);
+        Assert.Equal("L'association est à refaire", page.Title);
+        Assert.DoesNotContain("tout seul", page.Lead); // Ne pas promettre un retour qui n'aura pas lieu.
+        side.IsConnected = true;
+        _pc.Ui.Run(page.Refresh);
+        Assert.Null(page.HelpText);
+    }
+
+    [Fact]
+    public void Une_mise_en_veille_est_expliquée_après_coup()
+    {
+        var side = new Side();
+        using var page = Transfer(side, out _);
+        _pc.Sleep.Look();
+        _pc.Now += 2_000;
+        _pc.Sleep.Look();
+        _pc.Ui.Run(page.Refresh);
+        Assert.Null(page.SleptText);
+        _pc.Now += 12 * 60_000;
+        _pc.Sleep.Look();
+        _pc.Ui.Run(page.Refresh);
+        Assert.StartsWith("Ce PC s'est endormi pendant 12 minutes, et la liaison s'est coupée.", Plain(page.SleptText));
+        side.Phase = TransferPhase.Paused; // En pause, il a le droit de dormir.
+        _pc.Ui.Run(page.Refresh);
+        Assert.Null(page.SleptText);
+        side.Phase = TransferPhase.Copying;
+        _pc.Now += 11 * 60_000;
+        _pc.Ui.Run(page.Refresh);
+        Assert.Null(page.SleptText);
     }
 
     [Fact]

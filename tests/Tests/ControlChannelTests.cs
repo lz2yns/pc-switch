@@ -44,6 +44,21 @@ public class ControlChannelTests
         Assert.False(near.Send(new Farewell(true)));
     }
 
+    /// <summary>Wi-Fi saturé : les messages n'arrivent plus, mais les fichiers si. L'autre PC est donc bien là.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Le_contenu_des_fichiers_vaut_signe_de_vie(bool filesArrive)
+    {
+        var (near, far) = SocketPair.CreateSecure(Old, New);
+        using var channel = new ControlChannel(new PeerConnection(near, ConnectionKind.Control, Loopback), new SessionTimings { SilenceLimit = TimeSpan.FromMilliseconds(600) });
+        if (filesArrive) channel.OtherSigns = () => Environment.TickCount64;
+        channel.Start();
+        Thread.Sleep(1500);
+        Assert.Equal(filesArrive, channel.IsOpen);
+        far.Dispose();
+    }
+
     /// <summary>Un transfert minuscule peut finir avant que la liaison ait fini de démarrer.</summary>
     [Fact]
     public void Fermer_pendant_le_demarrage_ne_plante_jamais()

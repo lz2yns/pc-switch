@@ -116,15 +116,29 @@ public sealed class NewPcFlow(AppEnvironment env, IShell shell) : Flow(env, shel
         return session;
     }
 
+    /// <summary>Chaque renseignement est lu à part : ce qui reste illisible manque, sans priver l'ancien PC des autres.</summary>
     private NewPcHello Describe(DestinationPlanner planner, SavedSession saved, PeerConnection connection) => new(
-        Env.PcName, connection.Path.Local.Kind, connection.Path.Local.BitsPerSecond, Env.Power().OnBattery, saved.NewPcId,
-        [.. planner.ReadDrives().Select(d => new DriveSpace(d.Root, d.Label, d.Free, d.Total))],
-        [.. Enum.GetValues<RootKind>().Select(kind =>
+        Env.PcName, connection.Path.Local.Kind, connection.Path.Local.BitsPerSecond, ReadOr("Batterie", () => Env.Power().OnBattery, false), saved.NewPcId,
+        ReadOr<IReadOnlyList<DriveSpace>>("Disques", () => [.. planner.ReadDrives().Select(d => new DriveSpace(d.Root, d.Label, d.Free, d.Total))], []),
+        [.. Enum.GetValues<RootKind>().Select(kind => ReadOr("Emplacement " + kind, () =>
         {
-            var (drive, keptOutOfCloud) = planner.DefaultDrive(kind);
-            return new PlannedPlace(kind, drive, keptOutOfCloud);
-        })],
-        default) { Steam = ReadSteam() };
+            var (drive, keptOutOfCloud, folderMissing) = planner.DefaultDrive(kind);
+            return new PlannedPlace(kind, drive, keptOutOfCloud) { FolderMissing = folderMissing };
+        }, null)).OfType<PlannedPlace>()],
+        default) { Steam = ReadOr("Steam", ReadSteam, null) };
+
+    private static T ReadOr<T>(string what, Func<T> read, T otherwise)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.WriteRepeated("Présentation de ce PC, " + what, e);
+            return otherwise;
+        }
+    }
 
     private SteamState ReadSteam() => Env.Steam.Find() is { } steam ? new SteamState(true, Env.Steam.IsRunning, SteamFiles.ReadAppIds(steam)) : new SteamState(false, false, []);
 

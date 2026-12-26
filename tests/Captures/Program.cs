@@ -196,7 +196,7 @@ internal static class Program
         await PageAsync("1-accueil-cle", PcRole.New, (_, _) => new WelcomeViewModel(_ => { }) { KeepKey = "Laissez la clé USB (ou le disque externe) sur ce PC jusqu'à la fin du transfert." });
         await PageAsync("2-parefeu", PcRole.New, (env, _) => new FirewallViewModel(env, FirewallStatus.NeedsRule, () => { }, () => { }), LinkState.Waiting);
         await PageAsync("2-parefeu-bloque", PcRole.New, (env, _) => new FirewallViewModel(env, FirewallStatus.BlocksEverything, () => { }, () => { }), LinkState.Waiting);
-        if (Wanted("2-code") || Wanted("2-associer") || Wanted("3-choix")) await RealPairAsync();
+        if (Wanted("2-code") || Wanted("2-associer") || Wanted("3-choix") || _only.Any(o => o.StartsWith("3-choix", StringComparison.Ordinal))) await RealPairAsync();
         await PageAsync("3-attente", PcRole.New, (env, _) => new WaitViewModel(env, Idle));
         await PageAsync("3-attente-steam-absent", PcRole.New, (env, _) => new WaitViewModel(env, Idle) { OldPcHasGames = true }, ready: p => ((WaitViewModel)p).NeedsSteam);
         await PageAsync("3-attente-steam-ouvert", PcRole.New, (env, _) => new WaitViewModel(env, Idle) { OldPcHasGames = true, IsConnected = false }, steamIsOpen: true, ready: p => ((WaitViewModel)p).SteamIsOpen);
@@ -223,7 +223,20 @@ internal static class Program
         await PageAsync("4-transfert-steam", PcRole.New, (env, main) => new TransferViewModel(env, new FrozenSide { Progress = progress }, main.Band, PcRole.New, Idle, hasGames: true), steamIsOpen: true, ready: p => ((TransferViewModel)p).Steam!.Text is not null);
         await Shoot("4-transfert-preparation", PcRole.New, new FrozenSide { Phase = TransferPhase.ReceivingList });
         await Shoot("4-transfert-pause", PcRole.New, new FrozenSide { Phase = TransferPhase.Paused, Progress = progress }, new PowerState(true, false));
-        await Shoot("4-transfert-coupure", PcRole.Old, new FrozenSide { IsConnected = false, Progress = progress }, state: LinkState.Lost);
+        // Le temps avance d'un coup : une coupure qui dure, puis un retour de veille.
+        foreach (bool forgotten in new[] { false, true })
+            await PageAsync(forgotten ? "4-transfert-code-a-refaire" : "4-transfert-coupure", PcRole.Old, (env, main) => new TransferViewModel(env, new FrozenSide { IsConnected = false, NeedsNewCode = forgotten, Progress = progress }, main.Band, PcRole.Old, Idle), LinkState.Lost, ready: p =>
+            {
+                Env.Ahead += 13_000;
+                return ((TransferViewModel)p).HelpText is not null;
+            });
+        await PageAsync("4-transfert-apres-veille", PcRole.Old, (env, main) =>
+        {
+            env.Sleep.Look();
+            Env.Ahead += 12 * 60_000;
+            env.Sleep.Look();
+            return new TransferViewModel(env, new FrozenSide { Progress = progress }, main.Band, PcRole.Old, Idle);
+        });
         await Shoot("4-transfert-plein", PcRole.New, new FrozenSide { Phase = TransferPhase.DiskFull, Progress = progress });
         await Shoot("4-transfert-question", PcRole.New, new FrozenSide { Progress = progress }, question: new Question("Arrêter le transfert ?",
             "Ce qui est déjà copié restera sur le nouveau PC, mais il faudra tout recommencer pour copier le reste. Pour une simple interruption, utilisez plutôt Pause.", "Arrêter le transfert", "Continuer", IsRisky: true));
@@ -325,6 +338,7 @@ internal static class Program
     {
         var network = new LoopbackNetworkView(_port, _port + 1) { PretendKind = LinkKind.WiFi };
         LocalDrive[] drives = [new(@"C:\", "Windows", 212 * Go, 476 * Go), new(@"D:\", "Données", 640 * Go, 931 * Go)];
+        Env.HidePictures = _only.Contains("3-choix-dossier");
         var newEnv = Env.Create(Path.Combine(_work, "neuf"), "PC-NEUF", network, _ui, drives);
         var oldEnv = Env.Create(Path.Combine(_work, "ancien"), "PC-SALON", network, _ui, software: new FakeInstaller { Entries = Software });
         OpenSteam(newEnv, false);
@@ -382,6 +396,7 @@ internal static class Program
         }
         choose.Refresh();
         if (Wanted("3-choix")) await ShootAsync(oldWindow, "3-choix");
+        if (Env.HidePictures) await ShootAsync(oldWindow, "3-choix-dossier");
         if (Wanted("3-choix-suite")) await ShootAsync(oldWindow, "3-choix-suite", scroll: 560);
         if (Wanted("3-choix-fin")) await ShootAsync(oldWindow, "3-choix-fin", scroll: 5000);
         if (Wanted("3-choix-mots-de-passe"))
@@ -402,8 +417,21 @@ internal static class Program
         }
         choose.SuggestCommand.Execute(null);
         if (Wanted("3-choix-range")) await ShootAsync(oldWindow, "3-choix-range", scroll: 1);
-        oldWindow.Hide();
         newWindow.Hide();
-        await Task.WhenAll(Task.Run(oldMain.Shutdown), Task.Run(newMain.Shutdown));
+        await Task.Run(newMain.Shutdown);
+        if (Wanted("3-choix-liaison"))
+        {
+            // Le nouveau PC a été fermé : d'abord une simple ligne, puis de quoi agir.
+            if (!await UntilAsync(() => choose.WaitText is not null)) throw new TimeoutException("Bouton inactif.");
+            await ShootAsync(oldWindow, "3-choix-liaison");
+            if (!await UntilAsync(() =>
+            {
+                Env.Ahead += 2_000;
+                return choose.CutText is not null;
+            })) throw new TimeoutException("Conseil.");
+            await ShootAsync(oldWindow, "3-choix-liaison-longue");
+        }
+        oldWindow.Hide();
+        await Task.Run(oldMain.Shutdown);
     }
 }

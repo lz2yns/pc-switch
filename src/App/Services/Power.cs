@@ -92,6 +92,47 @@ public static partial class PowerStatus
 }
 
 /// <summary>
+/// Remarque que ce PC a dormi : pendant la veille, plus rien ne tourne, donc le temps « saute ». C'est la première cause
+/// de liaison coupée sur un portable, et l'autre PC ne peut pas la deviner.
+/// </summary>
+public sealed class SleepWatch(Func<long>? clock = null) : IDisposable
+{
+    private const int LookEveryMs = 2000, NotableMs = 20_000;
+    private readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
+    private readonly Lock _gate = new();
+    private Timer? _timer;
+    private long _seen;
+    private (TimeSpan Duration, long EndedAt)? _last;
+
+    public void Start()
+    {
+        Look();
+        _timer = new Timer(_ => Look(), null, LookEveryMs, LookEveryMs);
+    }
+
+    internal void Look()
+    {
+        lock (_gate)
+        {
+            long now = _clock(), gap = now - _seen;
+            bool slept = _seen != 0 && gap > NotableMs;
+            _seen = now;
+            if (!slept) return;
+            _last = (TimeSpan.FromMilliseconds(gap), now);
+            Log.Write($"Ce PC a dormi pendant {gap / 1000} s");
+        }
+    }
+
+    /// <summary>Durée de la dernière veille, si elle s'est terminée il y a moins de <paramref name="within"/>.</summary>
+    public TimeSpan? Recent(TimeSpan within)
+    {
+        lock (_gate) return _last is { } last && _clock() - last.EndedAt < within.TotalMilliseconds ? last.Duration : null;
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}
+
+/// <summary>
 /// Demande à Windows de rouvrir PC Switch après un redémarrage automatique (mise à jour de nuit), avec son propre mécanisme :
 /// rien n'est inscrit au démarrage, et la demande s'annule quand l'application se ferme.
 /// </summary>

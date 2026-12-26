@@ -72,6 +72,12 @@ public sealed class AppEnvironment
     public required ISteam Steam { get; init; }
     public required IWallpaper Wallpaper { get; init; }
 
+    /// <summary>Les veilles récentes de ce PC.</summary>
+    public SleepWatch Sleep { get; init; } = new();
+
+    /// <summary>Millisecondes écoulées, veille comprise ; remplacé dans les tests.</summary>
+    public Func<long> Clock { get; init; } = () => Environment.TickCount64;
+
     /// <summary>Logiciels de ce PC : la liste quand c'est l'ancien, l'installation quand c'est le nouveau.</summary>
     public required ISoftwareLister Software { get; init; }
     public required ISoftwareInstaller Installer { get; init; }

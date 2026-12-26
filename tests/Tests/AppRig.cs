@@ -185,6 +185,7 @@ internal sealed class AppPc : IDisposable
     private readonly INetworkView _network;
     private MainViewModel? _main;
     private int _awake;
+    private long _ahead;
 
     /// <param name="window">Fil d'une vraie fenêtre WPF, au lieu de celui des essais.</param>
     public AppPc(TestArea area, string name, INetworkView network, Dispatcher? window = null)
@@ -197,6 +198,7 @@ internal sealed class AppPc : IDisposable
         SteamFolder = Path.Combine(_folder, "Steam");
         Steam = new SteamInFolder(SteamFolder);
         Wallpaper = new WallpaperInFolder(Profile);
+        Sleep = new SleepWatch(() => Now);
     }
 
     public string Name { get; }
@@ -218,6 +220,20 @@ internal sealed class AppPc : IDisposable
     /// <summary>Dossiers de ce PC reliés à OneDrive.</summary>
     public IReadOnlyList<string> CloudFolders { get; set; } = [];
 
+    /// <summary>Dossiers personnels que Windows ne trouve pas sur ce PC (déplacés sur un disque débranché, par exemple).</summary>
+    public IReadOnlyList<KnownFolder> MissingFolders { get; set; } = [];
+
+    private sealed class BrokenFolders(IKnownFolders folders, Func<IReadOnlyList<KnownFolder>> missing) : IKnownFolders
+    {
+        public IReadOnlyList<string> CloudFolders => folders.CloudFolders;
+        public string? Find(KnownFolder folder) => missing().Contains(folder) ? null : folders.Find(folder);
+        public string FindOrCreate(KnownFolder folder) => missing().Contains(folder) ? throw new DirectoryNotFoundException("Windows ne trouve pas le dossier " + folder) : folders.FindOrCreate(folder);
+    }
+
+    /// <summary>L'heure de ce PC, en millisecondes. Avance toute seule, et par bonds quand un test l'augmente.</summary>
+    public long Now { get => System.Environment.TickCount64 + Interlocked.Read(ref _ahead); set => Interlocked.Exchange(ref _ahead, value - System.Environment.TickCount64); }
+    public SleepWatch Sleep { get; }
+
     /// <summary>L'application demande à Windows de ne pas s'endormir.</summary>
     public bool KeepsAwake => Volatile.Read(ref _awake) > 0;
     public bool ReopensAfterRestart { get; private set; }
@@ -235,7 +251,7 @@ internal sealed class AppPc : IDisposable
         PcName = Name,
         Files = Files,
         Network = _network,
-        Folders = new FolderSetUnder(Profile) { CloudFolders = CloudFolders },
+        Folders = new BrokenFolders(new FolderSetUnder(Profile) { CloudFolders = CloudFolders }, () => MissingFolders),
         Locations = new SystemLocations { Windows = [System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows)] },
         Ui = Ui,
         Dialogs = Dialogs,
@@ -247,6 +263,8 @@ internal sealed class AppPc : IDisposable
         Relocation = Relocation,
         JustCopied = JustCopied,
         SourceDrives = () => [],
+        Sleep = Sleep,
+        Clock = () => Now,
         DestinationDrives = () => Drives?.Invoke() ?? DriveList.Fixed(),
         Power = () => new PowerState(true, false),
         KeepAwake = () =>
@@ -307,7 +325,7 @@ internal sealed class AppPc : IDisposable
     private string Describe() => Ui.Get(() =>
     {
         var page = Main.Page;
-        string details = string.Join(" ; ", new[] { "Title", "Lead", "Error", "Problem", "MissingText" }.Select(n => page.GetType().GetProperty(n)?.GetValue(page) as string).Where(t => !string.IsNullOrEmpty(t)));
+        string details = string.Join(" ; ", new[] { "Title", "Lead", "Error", "Problem", "MissingText", "CopiedText", "HelpText" }.Select(n => page.GetType().GetProperty(n)?.GetValue(page) as string).Where(t => !string.IsNullOrEmpty(t)));
         return page.GetType().Name + " " + details + string.Concat(Ui.Errors.Select(e => "\n" + e));
     });
 
@@ -432,7 +450,7 @@ internal sealed class TwoApps : IDisposable
 
     /// <summary>Les deux bilans, une fois affichés.</summary>
     public (SummaryViewModel New, SummaryViewModel Old) SeeSummaries(Func<SummaryViewModel, bool>? when = null) =>
-        (New.See("bilan du nouveau PC", when), Old.See("bilan de l'ancien PC", when));
+        (New.See("bilan du nouveau PC", when, 60), Old.See("bilan de l'ancien PC", when, 60));
 
     public string[] Reports => Directory.Exists(CommonFolder) ? Directory.GetFiles(CommonFolder, "*.html") : [];
     public string CommonFolder => Path.Combine(New.Profile, "Ancien PC");

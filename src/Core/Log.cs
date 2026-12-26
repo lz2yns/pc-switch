@@ -7,6 +7,7 @@ public static class Log
 {
     private const long MaxBytes = 5 * 1024 * 1024;
     private static readonly Lock Gate = new();
+    private static readonly Dictionary<string, (long Since, int More)> Repeated = [];
     private static string? _file;
 
     public static void Open(string file)
@@ -33,6 +34,24 @@ public static class Log
             {
                 // Un disque plein ne doit pas faire tomber l'application à cause de son propre journal.
             }
+        }
+    }
+
+    /// <summary>Pour un essai refait sans arrêt : la même ligne n'est écrite qu'une fois par minute, pour ne pas noyer le reste.</summary>
+    public static void WriteRepeated(string context, Exception error)
+    {
+        string message = $"{context} : {error.GetType().Name} : {error.Message}";
+        lock (Gate)
+        {
+            long now = Environment.TickCount64;
+            if (Repeated.TryGetValue(message, out var last) && now - last.Since < 60_000)
+            {
+                Repeated[message] = last with { More = last.More + 1 };
+                return;
+            }
+            if (Repeated.Count > 100) Repeated.Clear();
+            Repeated[message] = (now, 0);
+            Write(last.More > 0 ? $"{message} (et {last.More} fois depuis la dernière ligne)" : message);
         }
     }
 

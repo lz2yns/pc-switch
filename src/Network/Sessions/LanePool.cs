@@ -16,6 +16,12 @@ internal sealed class LanePool(Action<int> announce) : ILaneSource
     /// <summary>Nombre de flux voulus en ce moment (0 = en pause).</summary>
     public int Target { get; private set; }
 
+    /// <summary>Dernière fois que du contenu est arrivé, 0 s'il n'y a aucun flux.</summary>
+    public long LastReceived
+    {
+        get { lock (_gate) return _all.Count == 0 ? 0 : _all.Max(s => s.LastReceived); }
+    }
+
     /// <summary>Le moteur démarre : les flux sont de nouveau acceptés.</summary>
     public void Open()
     {

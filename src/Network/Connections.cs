@@ -100,7 +100,7 @@ public static class OldPcConnector
             {
                 socket?.Dispose();
                 ct.ThrowIfCancellationRequested();
-                Log.Write($"Connexion par {path.Local.Name} vers {path.Remote}", e);
+                Log.WriteRepeated($"Connexion par {path.Local.Name} vers {path.Remote}:{port}", e);
                 last = e;
             }
         }
@@ -133,11 +133,15 @@ internal static class SocketTuning
     public static void Apply(Socket socket)
     {
         socket.NoDelay = true;
-        // Détecte un PC éteint ou débranché même quand plus rien ne circule.
+        // Détecte un PC éteint ou débranché même quand plus rien ne circule. Windows ne doit pas abandonner avant nous :
+        // c'est la liaison (SessionTimings.SilenceLimit) qui décide qu'un silence est une coupure.
         socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
         socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 10);
-        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 2);
-        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 6);
+        // Sans ce réglage, un envoi resté sans réponse une vingtaine de secondes coupe la connexion.
+        const int tcpProtocol = 6, maxRetransmissionSeconds = 5;
+        socket.SetRawSocketOption(tcpProtocol, maxRetransmissionSeconds, BitConverter.GetBytes(45));
     }
 }
 
@@ -247,12 +251,13 @@ public sealed class NewPcListener : IDisposable
 
     public bool IsPaired => _peer is not null;
 
+    /// <summary>Ports possibles, dans l'ordre : les suivants servent si un autre programme occupe le premier (celui de la découverte est sauté).</summary>
+    internal static IReadOnlyList<int> PossiblePorts(int tcpPort) => tcpPort == 0 ? [] : [tcpPort, .. Enumerable.Range(tcpPort + 2, PortsToTry - 1)];
+
     private static (Socket, int) Listen(INetworkView network)
     {
-        // Le port suivant celui de la découverte est essayé si un autre programme occupe le premier.
-        int[] ports = network.TcpPort == 0 ? [0] : [network.TcpPort, .. Enumerable.Range(network.TcpPort + 2, PortsToTry - 1)];
         SocketException? last = null;
-        foreach (int port in ports)
+        foreach (int port in network.TcpPort == 0 ? [0] : PossiblePorts(network.TcpPort))
         {
             var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { ExclusiveAddressUse = true };
             try
@@ -350,8 +355,9 @@ public sealed class NewPcListener : IDisposable
             Identified();
             Connected.Invoke(new PeerConnection(stream, kind, path));
         }
-        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+        catch (Exception e)
         {
+            // Quelle que soit la raison, une connexion ratée ne doit pas arrêter l'application : l'ancien PC rappellera.
             Log.Write("Connexion entrante abandonnée", e);
             socket.Dispose();
         }

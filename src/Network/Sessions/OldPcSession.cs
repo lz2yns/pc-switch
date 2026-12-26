@@ -36,6 +36,12 @@ public sealed class OldPcSession : IDisposable
     private int _laneTarget, _activeLanes;
     private volatile bool _disposed;
     private TaskCompletionSource<double>? _speedTest;
+    private long _lostSince = Environment.TickCount64;
+    private int _attempts;
+
+    /// <summary>Liaisons ouvertes depuis la dernière présentation reçue du nouveau PC.</summary>
+    private int _unanswered;
+    private long _openedAt;
 
     /// <param name="discovery">Recherche en cours sur le réseau, pour retrouver le nouveau PC s'il change d'adresse. Null = dernière adresse seulement.</param>
     public OldPcSession(SavedSession saved, SessionFiles files, INetworkView network, DiscoveryClient? discovery, TransferOptions options, SessionTimings timings,
@@ -98,7 +104,33 @@ public sealed class OldPcSession : IDisposable
     public StartProblem? Problem { get; private set; }
 
     public bool IsConnected => Channel is { IsOpen: true };
+
+    /// <summary>
+    /// La liaison s'ouvre, mais le nouveau PC ne se présente pas : il raccroche à chaque fois, ou se tait bien plus longtemps
+    /// que prévu. C'est le programme qui a un problème là-bas, pas le réseau.
+    /// </summary>
+    public bool IsMute => Volatile.Read(ref _unanswered) switch
+    {
+        0 => false,
+        1 => IsConnected && Environment.TickCount64 - Interlocked.Read(ref _openedAt) > 2 * _timings.IntroduceWithin.TotalMilliseconds,
+        _ => true,
+    };
     public NetworkPath? Path => Channel is { IsOpen: true } c ? c.Connection.Path : null;
+
+    /// <summary>
+    /// Le nouveau PC est là, mais il affiche un code : l'association a été effacée là-bas, la liaison ne reviendra pas toute seule.
+    /// Simple indice pour l'écran (la recherche peut être trompée) : rien n'est effacé ici.
+    /// </summary>
+    public bool NeedsNewCode
+    {
+        get
+        {
+            if (IsConnected || _discovery is null) return false;
+            var found = _discovery.Found;
+            return !found.Any(p => p.Announcement.Id == _saved.NewPcId)
+                && found.Any(p => p.Announcement.State == WaitingFor.Code && p.Announcement.Name == PeerNames.Clean(Peer?.Name ?? _saved.PeerName));
+        }
+    }
 
     /// <summary>Un transfert a été lancé (éventuellement avant un redémarrage).</summary>
     public bool HasStarted
@@ -153,33 +185,83 @@ public sealed class OldPcSession : IDisposable
 
     private void ConnectLoop()
     {
-        long betterSince = 0, connectedAt = 0;
+        var state = new LinkWatch();
         while (!_stop.IsCancellationRequested)
         {
-            var current = Channel;
-            if (current is not { IsOpen: true })
+            try
             {
-                betterSince = 0;
-                // Si l'autre PC raccroche aussitôt, ne pas le rappeler en boucle.
-                if (connectedAt != 0 && Environment.TickCount64 - connectedAt < 2 * _timings.RetryConnect.TotalMilliseconds) _stop.Token.WaitHandle.WaitOne(_timings.RetryConnect);
-                connectedAt = 0;
-                if (TryConnect(Candidates())) connectedAt = Environment.TickCount64;
-                else _wake.WaitOne(_timings.RetryConnect);
-                continue;
+                KeepLink(state);
             }
-
-            // Un câble vient-il d'être branché ? On ouvre d'abord le nouveau chemin ; l'ancien ne se ferme que si le nouveau marche.
-            var better = Candidates().Where(p => p.Path.Preference > current.Connection.Path.Preference).ToList();
-            if (better.Count == 0) betterSince = 0;
-            else if (betterSince == 0) betterSince = Environment.TickCount64;
-            else if (Environment.TickCount64 - betterSince >= _timings.BetterPathAfter.TotalMilliseconds)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Log.Write("Meilleure liaison disponible : " + better[0].Path.Local.Name);
-                TryConnect(better);
-                betterSince = 0;
+                // Rien ne doit arrêter cette boucle : sans elle, la liaison ne reviendrait plus jamais.
+                Log.Write("Surveillance de la liaison", e);
+                _stop.Token.WaitHandle.WaitOne(_timings.RetryConnect);
             }
-            _wake.WaitOne(TimeSpan.FromSeconds(1));
         }
+    }
+
+    private sealed class LinkWatch
+    {
+        public long BetterSince, ConnectedAt, SearchedAt;
+    }
+
+    /// <summary>Un passage de la surveillance : rétablit la liaison si elle est perdue, prépare la relève si elle semble l'être.</summary>
+    private void KeepLink(LinkWatch state)
+    {
+        long now = Environment.TickCount64;
+        var current = Channel;
+        if (current is not { IsOpen: true })
+        {
+            state.BetterSince = 0;
+            // Si l'autre PC raccroche aussitôt, ne pas le rappeler en boucle.
+            if (state.ConnectedAt != 0 && now - state.ConnectedAt < 2 * _timings.RetryConnect.TotalMilliseconds) _stop.Token.WaitHandle.WaitOne(_timings.RetryConnect);
+            state.ConnectedAt = 0;
+            if (TryConnect(Candidates()) || TryConnect(OtherPort()))
+            {
+                state.ConnectedAt = Environment.TickCount64;
+                return;
+            }
+            if (now - Interlocked.Read(ref _lostSince) > _timings.SearchEverywhereEvery.TotalMilliseconds && now - state.SearchedAt > _timings.SearchEverywhereEvery.TotalMilliseconds)
+            {
+                state.SearchedAt = now;
+                _discovery?.AskEveryone();
+            }
+            _wake.WaitOne(_timings.RetryConnect);
+            return;
+        }
+
+        if (current.SilentFor > _timings.DoubtAfter)
+        {
+            // L'ancienne liaison reste en place : elle repartira peut-être d'elle-même.
+            Log.Write($"Le nouveau PC ne répond plus depuis {current.SilentFor.TotalSeconds:0} s, essai d'une deuxième liaison");
+            TryConnect(Candidates(), () => current is { IsOpen: true } && current.SilentFor <= _timings.DoubtAfter);
+            _wake.WaitOne(_timings.RetryConnect);
+            return;
+        }
+
+        // Un câble vient-il d'être branché ? On ouvre d'abord le nouveau chemin ; l'ancien ne se ferme que si le nouveau marche.
+        var better = Candidates().Where(p => p.Path.Preference > current.Connection.Path.Preference).ToList();
+        if (better.Count == 0) state.BetterSince = 0;
+        else if (state.BetterSince == 0) state.BetterSince = now;
+        else if (now - state.BetterSince >= _timings.BetterPathAfter.TotalMilliseconds)
+        {
+            Log.Write("Meilleure liaison disponible : " + better[0].Path.Local.Name);
+            TryConnect(better);
+            state.BetterSince = 0;
+        }
+        _wake.WaitOne(TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>
+    /// Le nouveau PC a pu être rouvert sur un autre port, et la recherche automatique ne pas passer : les ports possibles
+    /// sont essayés à tour de rôle, un passage sur deux.
+    /// </summary>
+    private List<(NetworkPath Path, int Port)> OtherPort()
+    {
+        var others = NewPcListener.PossiblePorts(_network.TcpPort).Where(p => p != _saved.LastPort).ToList();
+        if (++_attempts % 2 != 0 || others.Count == 0 || !IPAddress.TryParse(_saved.LastAddress, out var last) || _network.AdapterFor(last) is not { } adapter) return [];
+        return [(new NetworkPath(adapter, last, LinkKind.Unknown, 0), others[(_attempts / 2 - 1) % others.Count])];
     }
 
     /// <summary>Chemins possibles : ceux trouvés par la recherche, puis la dernière adresse connue.</summary>
@@ -193,10 +275,12 @@ public sealed class OldPcSession : IDisposable
         return candidates;
     }
 
-    private bool TryConnect(IReadOnlyList<(NetworkPath Path, int Port)> candidates)
+    /// <param name="isUseless">Demandé avant chaque essai : la liaison actuelle est-elle revenue entre-temps ?</param>
+    private bool TryConnect(IReadOnlyList<(NetworkPath Path, int Port)> candidates, Func<bool>? isUseless = null)
     {
         foreach (var (path, port) in candidates)
         {
+            if (isUseless?.Invoke() == true) return false;
             try
             {
                 var connection = OldPcConnector.Open([path], port, _me, _saved.PeerFingerprint, ConnectionKind.Control, _saved.SessionId, _stop.Token);
@@ -233,12 +317,32 @@ public sealed class OldPcSession : IDisposable
             _laneTarget = 0;
         }
         previous?.Dispose();
-        channel.Send(_describe(connection.Path));
-        channel.Start();
-
+        _attempts = 0;
+        Interlocked.Exchange(ref _openedAt, Environment.TickCount64);
+        Interlocked.Increment(ref _unanswered);
+        long lost = Interlocked.Exchange(ref _lostSince, 0);
+        Log.Write($"Liaison établie avec {connection.Path.Remote}:{port} par {connection.Path.Local.Name} ({connection.Path.Local.Kind})"
+            + (lost == 0 ? ", à la place de la précédente" : $" après {(Environment.TickCount64 - lost) / 1000.0:0.0} s"));
         string address = connection.Path.Remote.ToString();
-        Remember(s => s with { LastAddress = address, LastPort = port });
+        Remember(s => s with { LastAddress = address, LastPort = port }); // Avant tout échange : les flux de contenu s'en servent.
+
+        // Les signes de vie partent tout de suite : se présenter peut prendre du temps (disque endormi, Steam à lire).
+        channel.Start();
         Changed?.Invoke();
+        channel.Send(Introduce(connection.Path));
+    }
+
+    private OldPcHello Introduce(NetworkPath path)
+    {
+        try
+        {
+            return _describe(path);
+        }
+        catch (Exception e)
+        {
+            Log.Write("Présentation de ce PC", e);
+            return new OldPcHello(Environment.MachineName, path.Kind, false);
+        }
     }
 
     /// <summary>Complète l'association enregistrée. Un seul changement à la fois : aucun n'est perdu.</summary>
@@ -269,6 +373,7 @@ public sealed class OldPcSession : IDisposable
             _channel = null;
             _laneTarget = 0;
         }
+        Interlocked.Exchange(ref _lostSince, Environment.TickCount64);
         Changed?.Invoke();
         Wake();
     }
@@ -279,9 +384,10 @@ public sealed class OldPcSession : IDisposable
         switch (message)
         {
             case NewPcHello hello:
+                Volatile.Write(ref _unanswered, 0);
                 Peer = hello with { Name = PeerNames.Clean(hello.Name) };
                 Remember(s => s with { NewPcId = hello.InstanceId });
-                if (channel.Connection.Learn(hello.Link, hello.LinkSpeed)) channel.Send(_describe(channel.Connection.Path));
+                if (channel.Connection.Learn(hello.Link, hello.LinkSpeed)) channel.Send(Introduce(channel.Connection.Path));
                 // La demande s'est perdue dans une coupure, ou le journal du nouveau PC a dû être refait : on la renvoie.
                 if (hello.Phase == TransferPhase.WaitingForChoice && _request is { } request) channel.Send(request);
                 break;
@@ -442,7 +548,7 @@ public sealed class OldPcSession : IDisposable
         catch (Exception e)
         {
             failed = true;
-            if (channel.IsOpen) Log.Write("Flux interrompu", e);
+            if (channel.IsOpen) Log.WriteRepeated("Flux interrompu", e);
         }
         if (failed) channel.Lost.WaitHandle.WaitOne(_options.ReconnectDelay);
         lock (_gate) _activeLanes--;

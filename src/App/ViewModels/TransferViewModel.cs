@@ -17,6 +17,9 @@ public interface ITransferSide
     bool IsConnected { get; }
     LinkKind Link { get; }
 
+    /// <summary>Le nouveau PC a oublié l'association : il faut la refaire.</summary>
+    bool NeedsNewCode => false;
+
     /// <summary>Un clic sur Pause ou Reprendre peut-il être obéi maintenant ?</summary>
     bool CanCommand { get; }
     void Pause();
@@ -40,17 +43,39 @@ public sealed class OldPcSide(OldPcSession session) : ITransferSide
     public TransferSnapshot Progress => session.Status?.Progress ?? new TransferSnapshot();
     public bool IsConnected => session.IsConnected;
     public LinkKind Link => session.Path?.Kind ?? LinkKind.Unknown;
+    public bool NeedsNewCode => session.NeedsNewCode;
     public bool CanCommand => session.IsConnected;
     public void Pause() => session.Ask(CommandKind.Pause);
     public void Resume() => session.Ask(CommandKind.Resume);
 }
 
+/// <summary>Conseils affichés quand une coupure dure.</summary>
+public sealed class CutAdvice(Func<long> clock)
+{
+    /// <summary>Une coupure plus courte que cela se répare toute seule : inutile d'inquiéter.</summary>
+    private const int ExplainAfterMs = 12_000;
+
+    private long _since;
+
+    /// <returns>Le conseil à afficher, ou null si tout va bien ou si la coupure est toute récente.</returns>
+    public string? Look(bool isConnected, bool needsNewCode)
+    {
+        long now = clock();
+        if (isConnected) _since = 0;
+        else if (_since == 0) _since = now;
+        if (_since == 0 || now - _since <= ExplainAfterMs) return null;
+        return needsNewCode
+            ? "Le nouveau PC affiche un nouveau code : il a oublié cette association. Arrêtez tout ici, puis associez de nouveau les deux PC. Les fichiers déjà copiés seront reconnus et ne seront pas recopiés."
+            : "Vérifiez que l'autre PC est allumé et ne dort pas, que PC Switch y est ouvert, et que le Wi-Fi ou le câble est bien branché. Si l'un des deux PC utilise un VPN, coupez-le.";
+    }
+}
+
 /// <summary>Écran 4 : où en est le transfert.</summary>
 public sealed class TransferViewModel : PageViewModel
 {
-    /// <summary>Une coupure plus courte que cela se répare toute seule : inutile d'inquiéter.</summary>
-    private const int ExplainCutAfterMs = 12_000;
+    private static readonly TimeSpan RemindSleepFor = TimeSpan.FromMinutes(10);
 
+    private readonly CutAdvice _advice;
     private readonly AppEnvironment _env;
     private readonly ITransferSide _side;
     private readonly BandViewModel _band;
@@ -60,12 +85,13 @@ public sealed class TransferViewModel : PageViewModel
     private TransferSnapshot _progress = new();
     private PowerState _power;
     private bool _isConnected;
-    private long _cutSince;
+    private TimeSpan? _slept;
 
     /// <param name="hasGames">Des jeux Steam sont copiés : Steam doit rester fermé sur ce PC.</param>
     public TransferViewModel(AppEnvironment env, ITransferSide side, BandViewModel band, PcRole role, ICommand stop, bool hasGames = false)
     {
         _env = env;
+        _advice = new CutAdvice(env.Clock);
         _side = side;
         _band = band;
         _role = role;
@@ -94,7 +120,10 @@ public sealed class TransferViewModel : PageViewModel
     public bool HasFigures => !IsPreparing && _progress.Files > 0;
     public bool IsMoving => _isConnected && _phase is TransferPhase.Copying or TransferPhase.Checking;
 
-    public string Title => IsCut && _phase != TransferPhase.WaitingForChoice ? "La liaison est coupée" : _phase switch
+    /// <summary>La liaison ne reviendra pas : le nouveau PC a oublié l'association.</summary>
+    public bool MustPairAgain => HelpText is not null && _side.NeedsNewCode;
+
+    public string Title => MustPairAgain ? "L'association est à refaire" : IsCut && _phase != TransferPhase.WaitingForChoice ? "La liaison est coupée" : _phase switch
     {
         TransferPhase.WaitingForChoice when !_isConnected => "Reconnexion à l'autre PC…",
         TransferPhase.WaitingForChoice or TransferPhase.ReceivingList => "Préparation du transfert",
@@ -106,7 +135,7 @@ public sealed class TransferViewModel : PageViewModel
         _ => "Transfert en cours",
     };
 
-    public string Lead => IsCut && _phase != TransferPhase.WaitingForChoice ? "Rien n'est perdu. Le transfert reprendra tout seul dès que les deux PC se retrouveront." : _phase switch
+    public string Lead => MustPairAgain ? "Rien n'est perdu. Ce qui est déjà copié reste sur le nouveau PC." : IsCut && _phase != TransferPhase.WaitingForChoice ? "Rien n'est perdu. Le transfert reprendra tout seul dès que les deux PC se retrouveront." : _phase switch
     {
         TransferPhase.WaitingForChoice => "Un instant, les deux PC se mettent d'accord.",
         TransferPhase.ReceivingList => "L'ancien PC envoie la liste de vos fichiers.",
@@ -120,7 +149,12 @@ public sealed class TransferViewModel : PageViewModel
     };
 
     /// <summary>Conseils affichés quand la coupure dure.</summary>
-    public bool NeedsHelp => !_isConnected && _cutSince != 0 && Environment.TickCount64 - _cutSince > ExplainCutAfterMs;
+    public string? HelpText { get; private set; }
+
+    /// <summary>La coupure venait d'ici : ce PC s'est endormi. À dire, sinon elle paraît inexplicable et recommence.</summary>
+    public string? SleptText => _slept is { } slept && !IsPaused
+        ? $"Ce PC s'est endormi pendant {Fr.Duration(slept)}, et la liaison s'est coupée. Branchez-le au secteur et laissez l'écran ouvert jusqu'à la fin."
+        : null;
 
     public string CopiedText => HasFigures ? $"{Fr.Size(_progress.DoneBytes)} copiés sur {Fr.Size(_progress.Bytes)}" : "";
     public string FilesText => HasFigures ? $"{Fr.Number(_progress.DoneFiles)} sur {Fr.Files(_progress.Files)}" : "";
@@ -152,8 +186,8 @@ public sealed class TransferViewModel : PageViewModel
         _progress = _side.Progress;
         _isConnected = _side.IsConnected;
         _power = _env.Power();
-        if (_isConnected) _cutSince = 0;
-        else if (_cutSince == 0) _cutSince = Environment.TickCount64;
+        HelpText = _advice.Look(_isConnected, _side.NeedsNewCode);
+        _slept = _env.Sleep.Recent(RemindSleepFor);
         _band.Fraction = IsPreparing ? 0 : _progress.Fraction;
         _band.IsMoving = IsMoving || (_isConnected && IsPreparing);
         RaiseAll();

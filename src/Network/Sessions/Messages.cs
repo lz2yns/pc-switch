@@ -39,10 +39,14 @@ public sealed record OldPcHello(string Name, LinkKind Link, bool OnBattery) : Me
     public bool HasSteamGames { get; init; }
 }
 
-/// <summary>Présentation du nouveau PC, envoyée à chaque (re)connexion.</summary>
+/// <summary>
+/// Présentation du nouveau PC, envoyée à chaque (re)connexion. Sans elle, l'ancien PC ne peut rien commencer : elle part
+/// toujours, même incomplète (listes vides), et <see cref="NewPcChanged"/> la complète ensuite.
+/// </summary>
 public sealed record NewPcHello(string Name, LinkKind Link, long LinkSpeed, bool OnBattery, Guid InstanceId, IReadOnlyList<DriveSpace> Drives,
     IReadOnlyList<PlannedPlace> Places, TransferPhase Phase) : Message
 {
+    /// <summary>Null tant qu'on ne sait pas.</summary>
     public SteamState? Steam { get; init; }
 }
 
@@ -54,7 +58,11 @@ public sealed record SteamState(bool IsInstalled, bool IsRunning, IReadOnlyList<
 public sealed record DriveSpace(string Root, string Label, long Free, long Total);
 
 /// <summary>Où ira une catégorie si on ne choisit pas d'autre disque.</summary>
-public sealed record PlannedPlace(RootKind Kind, string DriveRoot, bool KeptOutOfCloud);
+public sealed record PlannedPlace(RootKind Kind, string DriveRoot, bool KeptOutOfCloud)
+{
+    /// <summary>Windows ne trouve pas ce dossier sur le nouveau PC : les fichiers iront dans « Ancien PC ».</summary>
+    public bool FolderMissing { get; init; }
+}
 
 /// <summary>Vitesse mesurée par le nouveau PC pendant l'essai lancé par l'ancien.</summary>
 public sealed record SpeedTestResult(double BytesPerSecond) : Message;

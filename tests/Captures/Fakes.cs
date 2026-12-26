@@ -34,6 +34,7 @@ internal sealed class FrozenSide : ITransferSide
     public TransferSnapshot Progress { get; init; } = new();
     public bool IsConnected { get; init; } = true;
     public LinkKind Link { get; init; } = LinkKind.Ethernet;
+    public bool NeedsNewCode { get; init; }
     public bool CanCommand => IsConnected;
     public void Pause() { }
     public void Resume() { }
@@ -60,14 +61,32 @@ internal sealed class FakeInstaller(bool available = true) : ISoftwareInstaller,
 
 internal static class Env
 {
+    /// <summary>Avance donnée à l'horloge, pour montrer sans attendre ce qui n'apparaît qu'après un moment.</summary>
+    public static long Ahead { get; set; }
+
+    private static long Now() => Environment.TickCount64 + Ahead;
+
+    /// <summary>Windows ne trouve pas le dossier Images de ce PC.</summary>
+    private sealed class WithoutPictures(IKnownFolders folders) : IKnownFolders
+    {
+        public IReadOnlyList<string> CloudFolders => folders.CloudFolders;
+        public string? Find(KnownFolder folder) => folder == KnownFolder.Pictures ? null : folders.Find(folder);
+        public string FindOrCreate(KnownFolder folder) => folder == KnownFolder.Pictures ? throw new DirectoryNotFoundException("Images") : folders.FindOrCreate(folder);
+    }
+
+    public static bool HidePictures { get; set; }
+
     public static AppEnvironment Create(string folder, string name, INetworkView network, IUi ui, IReadOnlyList<LocalDrive>? drives = null, PowerState power = default, FakeInstaller? software = null)
     {
         software ??= new FakeInstaller();
         var files = new SessionFiles(Path.Combine(folder, "travail"));
         Directory.CreateDirectory(files.Folder);
-        var folders = new FolderSetUnder(Path.Combine(folder, "profil"));
+        IKnownFolders folders = new FolderSetUnder(Path.Combine(folder, "profil"));
+        if (HidePictures && name == "PC-NEUF") folders = new WithoutPictures(folders);
         return new AppEnvironment
         {
+            Clock = Now,
+            Sleep = new SleepWatch(Now),
             PcName = name,
             Files = files,
             Network = network,

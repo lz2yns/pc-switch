@@ -181,6 +181,88 @@ public class AppChoiceTests : AppFlowBase
         Assert.Empty(FolderSnapshot.Take(two.Old.Folder(KnownFolder.Documents)).Differences(FolderSnapshot.Take(local)));
     }
 
+    /// <summary>Un seul dossier que Windows ne trouve pas empêchait le nouveau PC de se présenter : la liaison se coupait sans fin et le bouton restait gris.</summary>
+    [Fact]
+    public void Un_dossier_introuvable_sur_le_nouveau_PC_n_empêche_rien()
+    {
+        using var two = new TwoApps();
+        two.Fill(10, 1);
+        two.New.MissingFolders = [KnownFolder.Pictures, KnownFolder.Videos, KnownFolder.SavedGames];
+        var choose = two.Pair();
+        Assert.Contains("Windows ne trouve pas les dossiers Images et Vidéos.", Plain(choose.FolderText));
+        Assert.Null(choose.WaitText);
+        two.Old.Click<ChooseViewModel>(p => p.StartCommand);
+        var summary = two.SeeSummaries().New;
+        foreach (var (folder, name) in new[] { (KnownFolder.Pictures, "Images"), (KnownFolder.Videos, "Vidéos") })
+        {
+            string place = Path.Combine(two.CommonFolder, name);
+            Assert.Equal(place, summary.Places.First(p => p.Label == name).Folder);
+            Assert.Empty(FolderSnapshot.Take(two.Old.Folder(folder)).Differences(FolderSnapshot.Take(place)));
+        }
+        Assert.Empty(FolderSnapshot.Take(two.Old.Folder(KnownFolder.Documents)).Differences(FolderSnapshot.Take(two.New.Folder(KnownFolder.Documents))));
+    }
+
+    [Fact]
+    public void Des_disques_illisibles_sur_le_nouveau_PC_n_empêchent_pas_de_commencer()
+    {
+        using var two = new TwoApps();
+        two.Fill(10, 1);
+        two.New.Drives = () => throw new IOException("Lecteur en panne");
+        var choose = two.Pair();
+        Assert.Equal("place libre en cours de lecture", choose.Space!.Text);
+        two.Old.Click<ChooseViewModel>(p => p.StartCommand);
+        two.SeeSummaries();
+        two.AssertIdentical();
+    }
+
+    /// <summary>Un bouton gris sans raison visible laisse l'utilisateur bloqué.</summary>
+    [Fact]
+    public void Le_bouton_inactif_dit_toujours_pourquoi()
+    {
+        using var two = new TwoApps();
+        two.Fill(10, 1);
+        var choose = two.Pair();
+        // Le bouton affiché ne change que lorsque la page le lui dit : c'est lui qui compte, pas l'état calculé à l'instant.
+        bool shown = false;
+        two.Old.Ui.Run(() =>
+        {
+            shown = choose.StartCommand.CanExecute(null);
+            choose.StartCommand.CanExecuteChanged += (_, _) => shown = choose.StartCommand.CanExecute(null);
+        });
+        (bool Active, string? Why) Look() => two.Old.Ui.Get(() => (shown, Plain(choose.WaitText ?? choose.CutText ?? choose.Problem ?? choose.MissingText ?? choose.SteamText)));
+        Assert.Equal((true, ""), Look());
+
+        var kept = two.Old.Ui.Get(() => choose.Groups.SelectMany(g => g.Rows).Where(r => r.IsChecked).ToList());
+        two.Old.Ui.Run(() => kept.ForEach(r => r.IsChecked = false));
+        Assert.Equal((false, "Cochez au moins un élément pour pouvoir commencer."), Look());
+        two.Old.Ui.Run(() => kept.ForEach(r => r.IsChecked = true));
+        Assert.Equal((true, ""), Look());
+
+        // Le nouveau PC est fermé : expliqué tout de suite, puis avec de quoi agir si cela dure.
+        two.New.ClickClose();
+        TwoPcs.Until(() => two.New.IsClosed || two.New.Ui.Get(() => two.New.Main.Dialog) is not null, "fermeture");
+        if (!two.New.IsClosed) two.New.Answer(yes: true);
+        TwoPcs.Until(() => two.New.IsClosed, "fermeture");
+        two.New.EndProgram();
+        TwoPcs.Until(() => !Look().Active, "bouton inactif");
+        Assert.StartsWith("Liaison coupée, nouvel essai…", Look().Why);
+        TwoPcs.Until(() =>
+        {
+            two.Old.Now += 5_000;
+            Assert.NotEqual("", Look().Why);
+            return two.Old.Ui.Get(() => choose.CutText) is not null;
+        }, "conseil");
+        Assert.StartsWith("La liaison est coupée. Vérifiez que l'autre PC est allumé", Look().Why);
+
+        two.New.Open();
+        TwoPcs.Until(() =>
+        {
+            var (active, why) = Look();
+            Assert.NotEqual(active, why != ""); // Jamais gris sans raison, jamais actif avec un reproche.
+            return active;
+        }, "bouton de nouveau actif", 30);
+    }
+
     [Fact]
     public void Un_dossier_ajouté_à_la_main()
     {

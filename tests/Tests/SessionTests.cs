@@ -22,6 +22,7 @@ public sealed class Cable : IDisposable
     private readonly ConcurrentDictionary<Socket, byte> _open = new();
     private readonly ManualResetEventSlim _flowing = new(true);
     private long _forwarded, _cutAt = long.MaxValue;
+    private int _connections, _deadUpTo;
 
     public Cable(int target, string address = "127.0.0.1", int port = 0)
     {
@@ -52,6 +53,9 @@ public sealed class Cable : IDisposable
     /// <summary>Plus rien ne passe, mais personne n'est prévenu (Wi-Fi perdu, PC en veille).</summary>
     public void Freeze() => _flowing.Reset();
     public void Unfreeze() => _flowing.Set();
+
+    /// <summary>Les connexions déjà ouvertes ne transportent plus rien, sans que personne soit prévenu ; les suivantes marchent.</summary>
+    public void LoseExisting() => Volatile.Write(ref _deadUpTo, Volatile.Read(ref _connections));
 
     private void Close(Socket socket)
     {
@@ -84,8 +88,9 @@ public sealed class Cable : IDisposable
                 }
                 near.NoDelay = far.NoDelay = true;
                 _open[near] = _open[far] = 0;
-                new Thread(() => Pump(near, far, true)) { IsBackground = true }.Start();
-                new Thread(() => Pump(far, near, false)) { IsBackground = true }.Start();
+                int number = Interlocked.Increment(ref _connections);
+                new Thread(() => Pump(near, far, true, number)) { IsBackground = true }.Start();
+                new Thread(() => Pump(far, near, false, number)) { IsBackground = true }.Start();
             }
         }
         catch (Exception e) when (e is SocketException or ObjectDisposedException)
@@ -93,7 +98,7 @@ public sealed class Cable : IDisposable
         }
     }
 
-    private void Pump(Socket from, Socket to, bool counted)
+    private void Pump(Socket from, Socket to, bool counted, int number)
     {
         byte[] buffer = new byte[64 * 1024];
         try
@@ -101,6 +106,11 @@ public sealed class Cable : IDisposable
             for (int n; (n = from.Receive(buffer)) > 0;)
             {
                 _flowing.Wait();
+                while (number <= Volatile.Read(ref _deadUpTo))
+                {
+                    if (!_open.ContainsKey(from) || !_open.ContainsKey(to)) return;
+                    Thread.Sleep(20);
+                }
                 if (counted && Interlocked.Add(ref _forwarded, n) >= Interlocked.Read(ref _cutAt))
                 {
                     Interlocked.Exchange(ref _cutAt, long.MaxValue);
@@ -166,6 +176,19 @@ public sealed class TwoPcs : IDisposable
     public DiscoveryClient? Discovery { get; set; }
     public ConcurrentQueue<TransferPhase> PhasesSeenByOld { get; } = new();
 
+    /// <summary>Temps que met le nouveau PC à se présenter (disque externe endormi, par exemple).</summary>
+    public TimeSpan DescribeDelay { get; set; }
+
+    /// <summary>Appelés quand chaque PC se présente ; peuvent échouer.</summary>
+    public Action? NewDescribes { get; set; }
+    public Action? OldDescribes { get; set; }
+
+    /// <summary>Réseau du nouveau PC, s'il n'est pas le même que celui de l'ancien.</summary>
+    public INetworkView? NewNetwork { get; set; }
+
+    /// <summary>Les deux PC se parlent sans passer par le câble d'essai.</summary>
+    public bool Direct { get; set; }
+
     private SavedSession _oldSaved = null!;
     private int _port;
 
@@ -193,11 +216,13 @@ public sealed class TwoPcs : IDisposable
 
     public void StartNew()
     {
-        Host = new NewPcHost(new FixedPort(Network, _port), NewFiles, "PC-NEUF", saved => new NewPcSession(saved, NewFiles, Planner(), Options, Timings, connection =>
+        Host = new NewPcHost(Direct ? NewNetwork ?? Network : new FixedPort(Network, _port), NewFiles, "PC-NEUF", saved => new NewPcSession(saved, NewFiles, Planner(), Options, Timings, connection =>
         {
             var planner = Planner();
+            Thread.Sleep(DescribeDelay);
+            NewDescribes?.Invoke();
             return new NewPcHello("PC-NEUF", LinkKind.Loopback, 0, false, saved.NewPcId, [.. planner.ReadDrives().Select(d => new DriveSpace(d.Root, d.Label, d.Free, d.Total))],
-                [.. Enum.GetValues<RootKind>().Select(k => (k, planner.DefaultDrive(k))).Select(x => new PlannedPlace(x.k, x.Item2.DriveRoot, x.Item2.KeptOutOfCloud))], default);
+                [.. Enum.GetValues<RootKind>().Select(k => (k, planner.DefaultDrive(k))).Select(x => new PlannedPlace(x.k, x.Item2.DriveRoot, x.Item2.KeptOutOfCloud) { FolderMissing = x.Item2.FolderMissing })], default);
         }, Disk));
         _port = Host.Port;
         Host.PairingRequested += r => Task.Run(() => Host.Accept(r));
@@ -209,8 +234,8 @@ public sealed class TwoPcs : IDisposable
     {
         StartNew();
         Cable = new Cable(Host.Port);
-        var path = new NetworkPath(Network.Adapters()[0], IPAddress.Loopback, LinkKind.Loopback, 0);
-        _oldSaved = OldPcSession.Pair(OldFiles, [path], Cable.Port, Guid.Empty, Host.Desk.Code, "VIEUX-PC", null, default);
+        var path = new NetworkPath(Network.Adapters()[0], Direct ? (NewNetwork ?? Network).ListenAddress : IPAddress.Loopback, LinkKind.Loopback, 0);
+        _oldSaved = OldPcSession.Pair(OldFiles, [path], Direct ? Host.Port : Cable.Port, Guid.Empty, Host.Desk.Code, "VIEUX-PC", null, default);
         StartOld();
     }
 
@@ -218,7 +243,11 @@ public sealed class TwoPcs : IDisposable
     {
         var saved = ProtectedFile.Load<SavedSession>(OldFiles.Association)!;
         Assert.Equal(_oldSaved.SessionId, saved.SessionId);
-        Old = new OldPcSession(saved, OldFiles, Network, Discovery, Options, Timings, _ => new OldPcHello("VIEUX-PC", LinkKind.Loopback, true));
+        Old = new OldPcSession(saved, OldFiles, Network, Discovery, Options, Timings, _ =>
+        {
+            OldDescribes?.Invoke();
+            return new OldPcHello("VIEUX-PC", LinkKind.Loopback, true);
+        });
         Old.Changed += () =>
         {
             if (Old.Status is { } s && (!PhasesSeenByOld.TryPeek(out _) || PhasesSeenByOld.Last() != s.Phase)) PhasesSeenByOld.Enqueue(s.Phase);
@@ -255,8 +284,10 @@ public sealed class TwoPcs : IDisposable
         }
     }
 
-    public void UntilFinished() => Until(() => New.Phase == TransferPhase.Finished && Old.Status?.Phase == TransferPhase.Finished,
+    public void UntilFinished() => Until(() => IsFinished,
         () => $"fin du transfert (nouveau : {New.Phase}, {New.Progress.DoneFiles}/{New.Progress.Files}, relié {New.IsConnected} ; ancien : {Old.Status?.Phase}, relié {Old.IsConnected})");
+
+    public bool IsFinished => New.Phase == TransferPhase.Finished && Old.Status?.Phase == TransferPhase.Finished;
 
     /// <summary>Clique sur l'ancien PC jusqu'à ce que le nouveau obéisse : une coupure au même instant peut perdre un clic.</summary>
     public void Ask(CommandKind command, Func<bool> obeyed)

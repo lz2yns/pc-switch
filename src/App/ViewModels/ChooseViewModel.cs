@@ -270,7 +270,8 @@ public sealed class ChooseViewModel : PageViewModel
     private readonly AsyncCommand _start;
     private readonly List<(ChoiceRow Row, string Root)> _suggestion = [];
     private bool _isStarting, _isDisposed, _isMeasuring;
-    private string? _problem, _missingText, _suggestionText, _cableText, _cloudText, _steamText;
+    private string? _problem, _missingText, _suggestionText, _cableText, _cloudText, _folderText, _steamText, _cutText, _waitText;
+    private readonly CutAdvice _advice;
     private Fact? _total, _space, _duration;
     private double? _speed;
     private NetworkPath? _measuredPath;
@@ -289,7 +290,7 @@ public sealed class ChooseViewModel : PageViewModel
         _analysis.Progressed += (id, totals, done) => env.Ui.Post(() => OnProgress(id, totals, done));
         _analysis.Failed += _ => env.Ui.Post(() => Problem = CannotWrite);
 
-        _start = new AsyncCommand(StartAsync, () => CanStart);
+        _start = new AsyncCommand(StartAsync, () => FindObstacle() is null);
         AddFolderCommand = new RelayCommand(AddFolder, () => !IsStarting);
         SuggestCommand = new RelayCommand(ApplySuggestion);
         PasswordsCommand = new RelayCommand(ExplainPasswords);
@@ -315,6 +316,8 @@ public sealed class ChooseViewModel : PageViewModel
             Prepare(work);
         }
         Own(env.Ui.Every(RetryExtrasEvery, RetryExtras));
+        _advice = new CutAdvice(env.Clock);
+        Own(env.Ui.Every(TimeSpan.FromSeconds(1), LookAtLink));
         Refresh();
     }
 
@@ -359,6 +362,25 @@ public sealed class ChooseViewModel : PageViewModel
 
     public string? CloudText { get => _cloudText; private set => Set(ref _cloudText, value); }
 
+    /// <summary>Un dossier personnel est introuvable sur le nouveau PC : où iront les fichiers.</summary>
+    public string? FolderText { get => _folderText; private set => Set(ref _folderText, value); }
+
+    /// <summary>La liaison est coupée depuis un moment : que faire.</summary>
+    public string? CutText { get => _cutText; private set => Set(ref _cutText, value); }
+
+    /// <summary>Pourquoi « Commencer le transfert » ne répond pas, écrit juste à côté. Null si le bouton est actif, ou si un message l'explique déjà.</summary>
+    public string? WaitText { get => _waitText; private set => Set(ref _waitText, value); }
+
+    private void LookAtLink()
+    {
+        bool mute = _session.IsMute;
+        string? advice = _advice.Look(_session.IsConnected && !mute, _session.NeedsNewCode);
+        CutText = advice is null ? null
+            : mute && !_session.NeedsNewCode ? $"Le nouveau PC ne répond pas comme prévu. Là-bas, fermez PC Switch et rouvrez-le. En haut de sa fenêtre, vous devez lire « {AppVersion.Title} », comme ici."
+            : "La liaison est coupée. " + advice;
+        ShowObstacle();
+    }
+
     /// <summary>Le transfert n'a pas pu commencer, ou l'analyse s'est arrêtée.</summary>
     public string? Problem { get => _problem; private set => Set(ref _problem, value); }
 
@@ -369,7 +391,7 @@ public sealed class ChooseViewModel : PageViewModel
         {
             if (!Set(ref _isStarting, value)) return;
             Raise(nameof(StartText));
-            _start.Refresh();
+            ShowObstacle();
             ((RelayCommand)AddFolderCommand).Refresh();
         }
     }
@@ -378,7 +400,23 @@ public sealed class ChooseViewModel : PageViewModel
 
     public bool IsAnalysing => Rows.Any(r => r.IsChecked && !r.IsReady);
 
-    private bool CanStart => !IsStarting && Problem is null && _session is { IsConnected: true, Peer: not null } && MissingText is null && SteamText is null && !IsAnalysing && Rows.Any(r => r.IsTaken);
+    /// <summary>Ce qui empêche de commencer. Null = le bouton est actif ; vide = la page le dit déjà ailleurs, en plus gros.</summary>
+    private string? FindObstacle()
+    {
+        if (IsStarting || Problem is not null || MissingText is not null || SteamText is not null) return "";
+        int waiting = Rows.Count(r => r.IsChecked && !r.IsReady);
+        if (waiting > 0) return $"Analyse en cours, encore {Fr.Count(waiting, "élément", "éléments")}. Le bouton s'activera ensuite.";
+        if (!Rows.Any(r => r.IsTaken)) return "Cochez au moins un élément pour pouvoir commencer.";
+        if (_session is { IsConnected: true, Peer: not null }) return null;
+        return CutText is not null ? "" : _session.IsConnected ? "En attente de la réponse du nouveau PC…" : "Liaison coupée, nouvel essai… Le bouton s'activera dès que le nouveau PC répondra.";
+    }
+
+    private void ShowObstacle()
+    {
+        string? obstacle = FindObstacle();
+        WaitText = obstacle is "" ? null : obstacle;
+        _start.Refresh();
+    }
 
     // ---- Lignes ----
 
@@ -507,13 +545,13 @@ public sealed class ChooseViewModel : PageViewModel
     private void RefreshGames(NewPcHello peer)
     {
         if (_steam is null) return;
-        bool missing = peer.Steam is not { IsInstalled: true };
+        bool unknown = peer.Steam is null, missing = peer.Steam is not { IsInstalled: true };
         foreach (var row in Groups[2].Rows.Where(r => r.Kind == RootKind.SteamGame))
         {
             row.IsBlocked = missing;
             row.IsAlreadyThere = !missing && row.Proposal.SteamApps.All(peer.Steam!.Games.Contains);
         }
-        Groups[2].Say(missing ? "Steam n'est pas installé sur le nouveau PC. Installez-le là-bas pour pouvoir cocher vos jeux : la page affichée sur le nouveau PC a un bouton pour cela." : null);
+        Groups[2].Say(unknown ? "PC Switch regarde si Steam est installé sur le nouveau PC…" : missing ? "Steam n'est pas installé sur le nouveau PC. Installez-le là-bas pour pouvoir cocher vos jeux : la page affichée sur le nouveau PC a un bouton pour cela." : null);
     }
 
     private string? SteamAdvice(bool hasGames) => !hasGames ? null
@@ -536,6 +574,7 @@ public sealed class ChooseViewModel : PageViewModel
             if (_session.IsConnected && _session.Path is { } path && path != _measuredPath && !_isMeasuring && !IsStarting) Measure(path);
         }
         Recalculate();
+        LookAtLink();
     }
 
     private static string NameOf(DriveSpace drive) => $"Disque {drive.Root[..2]}" + (string.IsNullOrWhiteSpace(drive.Label) ? "" : $" ({drive.Label.Trim()})");
@@ -591,7 +630,8 @@ public sealed class ChooseViewModel : PageViewModel
         {
             var used = taken.Select(DriveOf).Append(UsualDrive(peer, RootKind.Documents)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var usedDrives = peer.Drives.Where(d => used.Contains(d.Root, StringComparer.OrdinalIgnoreCase)).ToList();
-            Space = new Fact(string.Join(" + ", usedDrives.Select(d => Fr.Size(d.Free))),
+            // Le nouveau PC n'a pas encore pu lire ses disques : il vérifiera lui-même la place au départ.
+            Space = usedDrives.Count == 0 ? new Fact("…", "place libre en cours de lecture") : new Fact(string.Join(" + ", usedDrives.Select(d => Fr.Size(d.Free))),
                 peer.Drives.Count == 1 ? "libres sur le nouveau PC" : $"libres sur {Fr.List([.. usedDrives.Select(d => d.Root[..2])])}" + (usedDrives.Count == 1 ? " du nouveau PC" : ""));
             var drives = peer.Drives.Select(d => new LocalDrive(d.Root, d.Label, d.Free, d.Total)).ToList();
             if (DestinationPlanner.FirstTooSmall(drives, taken.Select(r => (DriveOf(r), r.Bytes))) is { } small)
@@ -612,12 +652,13 @@ public sealed class ChooseViewModel : PageViewModel
             : new Fact("…", "calcul de la durée");
         CableText = CableAdvice(files, bytes);
         CloudText = CloudAdvice(peer, taken);
+        FolderText = FolderAdvice(peer, taken);
         // Un seul obstacle à la fois : d'abord la place.
         SteamText = missing is null ? SteamAdvice(taken.Exists(r => r.Kind == RootKind.SteamGame)) : null;
         Raise(nameof(CanCloseSteam));
         foreach (var group in Groups) group.Refresh();
         Raise(nameof(IsAnalysing));
-        _start.Refresh();
+        ShowObstacle();
     }
 
     /// <summary>Cherche des éléments à ranger sur un autre disque pour que tout tienne, en commençant par les plus gros.</summary>
@@ -670,6 +711,13 @@ public sealed class ChooseViewModel : PageViewModel
         if (peer is null) return null;
         var kept = taken.Where(r => r.OtherDrive is null && peer.Places.Any(p => p.Kind == r.Kind && p.KeptOutOfCloud)).Select(r => r.Title).ToList();
         return kept.Count == 0 ? null : $"Sur le nouveau PC, {Fr.List(kept)} {(kept.Count == 1 ? "est relié" : "sont reliés")} à OneDrive. Pour que rien ne parte sur Internet, vos fichiers seront rangés dans un dossier « Ancien PC », juste à côté.";
+    }
+
+    private static string? FolderAdvice(NewPcHello? peer, List<ChoiceRow> taken)
+    {
+        if (peer is null) return null;
+        var lost = taken.Where(r => r.OtherDrive is null && peer.Places.Any(p => p.Kind == r.Kind && p.FolderMissing)).Select(r => r.Title).ToList();
+        return lost.Count == 0 ? null : $"Sur le nouveau PC, Windows ne trouve pas {(lost.Count == 1 ? "le dossier" : "les dossiers")} {Fr.List([.. lost])}. Vos fichiers seront rangés dans un dossier « Ancien PC », avec vos dossiers personnels.";
     }
 
     // ---- Départ ----

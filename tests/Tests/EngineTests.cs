@@ -371,7 +371,7 @@ public class ResumeTests : IDisposable
     {
         for (int i = 0; i < 300; i++) TestArea.Write(_rig.Source, $"f{i:000}.txt", "contenu " + i);
         _rig.Scan();
-        _rig.Disk.CreationDelay = TimeSpan.FromMilliseconds(5);
+        _rig.Disk.CreationDelay = TimeSpan.FromMilliseconds(25); // Assez lent pour débrancher en route, même sur un PC très occupé.
         var copying = Task.Run(() => _rig.Run());
         TwoPcs.Until(() => _rig.AllNewFiles().Count(f => f.EndsWith(".txt", StringComparison.Ordinal)) > 30, "copie commencée");
         _rig.Disk.Unplugged = true;

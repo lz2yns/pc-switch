@@ -2,7 +2,7 @@
 
 ## Pas encore essayé pour de vrai
 
-- **Deux PC physiques, un vrai câble, un vrai Wi-Fi.** Tous les essais ont eu lieu sur un seul PC, avec deux fenêtres reliées par le vrai chiffrement.
+- **Deux PC physiques, un vrai câble, un vrai Wi-Fi.** Tous les essais ont eu lieu sur un seul PC, avec deux fenêtres reliées par le vrai chiffrement. Les réseaux capricieux (Wi-Fi figé jusqu'à 20 secondes, coupures nettes, changement d'adresse) y ont été imités, pas vécus.
 - **Windows 10.** Le code évite tout ce qui n'y existe pas, mais il n'y a jamais été lancé.
 - **La demande d'autorisation du pare-feu**, une vraie installation par winget, un vrai changement de fond d'écran et une vraie clé USB. Ils ont été simulés, pour ne rien modifier sur le PC de développement.
 - **400 Go.** Le plus gros essai complet porte sur 50 032 fichiers et 10,6 Go, sur un seul PC. Les durées du guide sont des estimations.

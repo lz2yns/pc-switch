@@ -215,8 +215,10 @@ public sealed class NewPcSession : IDisposable
         channel.SkippedReceived += s => OnPage(channel, s, x => x.RootId, (j, rows) => j.AddSkipped(rows));
         channel.FilesReceived += f => OnPage(channel, f, x => x.RootId, (j, rows) => j.AddFiles(rows));
         channel.Closed += OnClosed;
+        channel.OtherSigns = () => _lanes.LastReceived;
 
         ControlChannel? previous;
+        bool listMissing;
         lock (_gate)
         {
             if (_disposed)
@@ -226,22 +228,48 @@ public sealed class NewPcSession : IDisposable
             }
             previous = _channel;
             _channel = channel;
+            listMissing = _phase == TransferPhase.ReceivingList;
         }
+        Log.Write($"Liaison établie avec {connection.Path.Remote} par {connection.Path.Local.Name} ({connection.Path.Local.Kind})" + (previous is null ? "" : ", à la place de la précédente"));
         // L'ancien PC a changé de chemin ou s'est reconnecté : ses anciens flux ne servent plus.
         previous?.Dispose();
         _lanes.DropAll();
 
-        var hello = _describe(connection) with { Phase = Phase };
-        Volatile.Write(ref _announced, hello);
-        channel.Send(hello);
+        // Les signes de vie partent tout de suite, et la copie reprend : se présenter peut prendre du temps (disque externe
+        // endormi), et l'ancien PC croirait sinon la liaison perdue, à chaque nouvel essai.
+        channel.Start();
         lock (_gate)
         {
-            if (_phase == TransferPhase.ReceivingList) AskForList(channel);
+            if (listMissing) AskForList(channel);
             if (_lanes.Target > 0) channel.Send(new Lanes(_lanes.Target));
         }
-        channel.Start();
         SendStatus(force: true);
         Notify();
+        Introduce(channel);
+    }
+
+    /// <summary>
+    /// Présente ce PC à l'ancien, qui ne peut rien commencer sans cela. Un disque qui ne répond pas ne doit donc pas retenir
+    /// ce message : il part avec ce qu'on sait, et <see cref="AnnounceChanges"/> enverra le reste.
+    /// </summary>
+    private void Introduce(ControlChannel channel)
+    {
+        var path = channel.Connection.Path;
+        NewPcHello? hello = null;
+        try
+        {
+            var reading = Task.Factory.StartNew(() => _describe(channel.Connection), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            if (reading.Wait(_timings.IntroduceWithin)) hello = reading.Result;
+            else Log.Write($"Ce PC n'a pas fini de lire ses disques après {_timings.IntroduceWithin.TotalSeconds:0} s : présentation incomplète");
+        }
+        catch (AggregateException e)
+        {
+            Log.WriteRepeated("Présentation de ce PC", e.InnerException ?? e);
+        }
+        hello ??= (Volatile.Read(ref _announced) ?? new NewPcHello(Environment.MachineName, path.Local.Kind, path.Local.BitsPerSecond, false, _saved.NewPcId, [], [], default))
+            with { Link = path.Local.Kind, LinkSpeed = path.Local.BitsPerSecond };
+        Volatile.Write(ref _announced, hello);
+        channel.Send(hello with { Phase = Phase });
     }
 
     private void OnClosed(ControlChannel channel)
@@ -298,7 +326,8 @@ public sealed class NewPcSession : IDisposable
                 if (_phase == TransferPhase.ReceivingList) AskForList(channel);
                 return;
             }
-            if (Prepare(request, channel.Connection) is { } problem)
+            CheckRequest(request);
+            if (TryPrepare(request, channel.Connection) is { } problem)
             {
                 channel.Send(problem);
                 return;
@@ -309,17 +338,40 @@ public sealed class NewPcSession : IDisposable
         Notify();
     }
 
-    /// <summary>Choisit les emplacements, vérifie la place et le droit d'écrire, puis crée le journal.</summary>
-    private StartProblem? Prepare(StartTransfer request, PeerConnection connection)
+    /// <summary>L'application n'envoie jamais une telle demande : la liaison est coupée.</summary>
+    private static void CheckRequest(StartTransfer request)
     {
         var roots = request.Roots;
         if (roots is not { Count: > 0 and <= 5000 } || roots.Select(r => r.Id).Distinct().Count() != roots.Count
             || roots.Any(r => !Enum.IsDefined(r.Kind) || r.Files < 0 || r.Bytes < 0 || r.Label is null || r.OriginalPath is null))
             throw new IOException("Demande de transfert invalide.");
+    }
+
+    /// <summary>
+    /// Un échec imprévu est expliqué à l'ancien PC. Le laisser remonter couperait la liaison ; l'ancien PC, une fois revenu,
+    /// répéterait sa demande, et ainsi de suite sans fin.
+    /// </summary>
+    private StartProblem? TryPrepare(StartTransfer request, PeerConnection connection)
+    {
+        try
+        {
+            return Prepare(request, connection);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Write("Préparation du transfert", e);
+            return new StartProblem(IoErrors.IsDiskFull(e) ? StartProblemKind.NotEnoughSpace : StartProblemKind.CannotWrite, _files.Folder);
+        }
+    }
+
+    /// <summary>Choisit les emplacements, vérifie la place et le droit d'écrire, puis crée le journal.</summary>
+    private StartProblem? Prepare(StartTransfer request, PeerConnection connection)
+    {
+        var roots = request.Roots;
         // Steam ouvert modifierait ses fichiers pendant qu'on les copie.
         if (roots.Any(r => r.Kind == RootKind.SteamGame) && _describe(connection).Steam is { IsRunning: true }) return new StartProblem(StartProblemKind.SteamOpen, "");
 
-        var drives = _planner.ReadDrives();
+        var drives = ReadDrives();
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var places = new List<(ChosenRoot Root, string Path)>();
         foreach (var root in roots)
@@ -361,14 +413,38 @@ public sealed class NewPcSession : IDisposable
         }
 
         var journal = TransferJournal.Create(_files.Journal);
-        journal.SaveRoots(places.Select(p => new TransferRoot(p.Root.Id, p.Root.Kind, p.Root.Label, p.Root.OriginalPath, p.Root.Files, p.Root.Bytes)));
-        foreach (var (root, path) in places) journal.SaveDestination(root.Id, path);
-        journal.SetMeta(NotChosenKey, System.Text.Json.JsonSerializer.Serialize(request.NotChosen ?? []));
-        new FinalSteps(journal).Prepare(request.Software, request.Wallpaper);
-        journal.SetMeta(StageKey, StageList);
-        Adopt(journal);
+        try
+        {
+            journal.SaveRoots(places.Select(p => new TransferRoot(p.Root.Id, p.Root.Kind, p.Root.Label, p.Root.OriginalPath, p.Root.Files, p.Root.Bytes)));
+            foreach (var (root, path) in places) journal.SaveDestination(root.Id, path);
+            journal.SetMeta(NotChosenKey, System.Text.Json.JsonSerializer.Serialize(request.NotChosen ?? []));
+            new FinalSteps(journal).Prepare(request.Software, request.Wallpaper);
+            journal.SetMeta(StageKey, StageList);
+            Adopt(journal);
+        }
+        catch
+        {
+            // Rien n'a commencé : le prochain essai repartira d'un journal neuf.
+            _journal = null;
+            journal.Dispose();
+            throw;
+        }
         _listAskedAgain = false;
         return null;
+    }
+
+    /// <summary>Si Windows ne donne pas la liste des disques, la place est demandée pour chaque emplacement.</summary>
+    private IReadOnlyList<LocalDrive> ReadDrives()
+    {
+        try
+        {
+            return _planner.ReadDrives();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.WriteRepeated("Lecture des disques", e);
+            return [];
+        }
     }
 
     private void AskForList(ControlChannel channel) =>
@@ -528,9 +604,10 @@ public sealed class NewPcSession : IDisposable
             Volatile.Write(ref _announced, current);
             channel.Send(new NewPcChanged(current.Drives, current.Places, current.Steam));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
-            Log.Write("Lecture des disques", e);
+            // Simple information, redemandée dans quelques secondes : aucune erreur ici ne doit arrêter l'application.
+            Log.WriteRepeated("Lecture des disques", e);
         }
         finally
         {

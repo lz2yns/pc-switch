@@ -77,6 +77,8 @@ public static class Program
             SystemDrive = Path.GetPathRoot(Environment.SystemDirectory),
         };
 
+        using var sleep = env.Sleep;
+        sleep.Start();
         var themes = new Themes(app.Resources) { Chosen = trial?.Dark };
         var main = new MainViewModel(env);
         var window = new MainWindow(main, themes);

@@ -375,10 +375,18 @@ public class ListenerTests : IDisposable
         Assert.Equal(PairingFailure.RefusedByUser, (await Assert.ThrowsAsync<PairingException>(() => refused)).Failure);
 
         using var cancel = new CancellationTokenSource();
-        var leaving = PairAsync(_desk.Code, ct: cancel.Token);
-        Assert.True(requests.TryTake(out var second, 10_000));
+        Task<(PairingResult, NetworkPath)> leaving;
+        PairingRequest? second = null;
+        while (true)
+        {
+            leaving = PairAsync(_desk.Code, ct: cancel.Token);
+            TwoPcs.Until(() => requests.TryTake(out second) || leaving.IsCompleted, "deuxième demande", 10);
+            if (second is not null) break;
+            // La place se libère quand l'ancien PC a raccroché : un essai lancé dans la même milliseconde peut la trouver encore prise.
+            Assert.Equal(PairingFailure.Busy, (await Assert.ThrowsAsync<PairingException>(() => leaving)).Failure);
+        }
         var withdrawn = new TaskCompletionSource();
-        second!.Withdrawn += withdrawn.SetResult;
+        second.Withdrawn += withdrawn.SetResult;
         cancel.Cancel();
         await withdrawn.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving);

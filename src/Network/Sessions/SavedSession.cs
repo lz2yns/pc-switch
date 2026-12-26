@@ -32,11 +32,26 @@ public sealed record SessionTimings
     /// <summary>Un signe de vie part au moins aussi souvent.</summary>
     public TimeSpan PingEvery { get; init; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>Sans aucune nouvelle pendant ce temps, la liaison est considérée comme perdue.</summary>
-    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// Sans nouvelles pendant ce temps, l'ancien PC tente une deuxième liaison, sans toucher à la première :
+    /// si le réseau a seulement hésité, rien n'est coupé ; s'il a vraiment changé, la relève est déjà prête.
+    /// </summary>
+    public TimeSpan DoubtAfter { get; init; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// Sans aucune nouvelle pendant ce temps, la liaison est considérée comme perdue. Un Wi-Fi peut rester figé une
+    /// vingtaine de secondes (box qui change de canal, PC qui s'éloigne) puis repartir comme si de rien n'était.
+    /// </summary>
+    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Temps laissé au nouveau PC pour se décrire. Au-delà (disque endormi ou en panne), il se présente avec ce qu'il sait déjà.</summary>
+    public TimeSpan IntroduceWithin { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Attente entre deux tentatives de reconnexion.</summary>
     public TimeSpan RetryConnect { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Quand la coupure dure, l'ancien PC interroge à cet intervalle toutes les adresses voisines, une par une.</summary>
+    public TimeSpan SearchEverywhereEvery { get; init; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan StatusEvery { get; init; } = TimeSpan.FromMilliseconds(500);
 
